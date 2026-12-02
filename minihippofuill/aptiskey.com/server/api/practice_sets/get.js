@@ -1,5 +1,6 @@
 import { selectFrom } from '../_utils/supabase.js';
 import { verifyUserRequest } from '../_utils/auth.js';
+import { isAptisTest, redactAptisTest } from './tests.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -26,6 +27,11 @@ export default async function handler(req, res) {
 
     if (!set) {
       return res.status(404).json({ error: 'Không tìm thấy bộ đề' });
+    }
+
+    // Bài test Aptis: học viên chỉ nhận đề qua test-unlock (sau khi nhập mật khẩu).
+    if (isAptisTest(set) && authResult.user?.role !== 'admin') {
+      return res.status(200).json({ set: redactAptisTest(set) });
     }
 
     return res.status(200).json({ set });

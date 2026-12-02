@@ -1163,10 +1163,27 @@
         var prompt = safeText(item.prompt);
         var displayOrder = safeText(item.displayOrder) || String(order);
         if (prompt) {
-            var promptEl = document.createElement('p');
-            promptEl.className = 'fw-semibold mb-2';
-            promptEl.textContent = 'Câu hỏi ' + displayOrder + ': ' + prompt;
-            wrap.appendChild(promptEl);
+            var promptItems = splitNumberedQuestions(prompt);
+            if (promptItems.length > 1) {
+                // Nhiều câu gõ chung 1 ô (Part 4) → mỗi câu một dòng, chữ to.
+                var listTitle = document.createElement('p');
+                listTitle.className = 'fw-semibold mb-1';
+                listTitle.textContent = 'Câu hỏi:';
+                wrap.appendChild(listTitle);
+                var list = document.createElement('ol');
+                list.className = 'speaking-question-lines';
+                promptItems.forEach(function (text) {
+                    var li = document.createElement('li');
+                    li.textContent = text.replace(/^\d{1,2}[.)]\s*/, '');
+                    list.appendChild(li);
+                });
+                wrap.appendChild(list);
+            } else {
+                var promptEl = document.createElement('p');
+                promptEl.className = 'fw-semibold mb-2';
+                promptEl.textContent = 'Câu hỏi ' + displayOrder + ': ' + prompt;
+                wrap.appendChild(promptEl);
+            }
         }
 
         var label = document.createElement('label');
@@ -1358,6 +1375,39 @@
         return [];
     }
 
+    // Tách "1. … 2. … 3. …" (hoặc xuống dòng) thành từng câu riêng.
+    function splitNumberedQuestions(text) {
+        var raw = safeText(text);
+        if (!raw) return [];
+        var lines = raw.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+        if (lines.length > 1) return lines;
+        var parts = raw.split(/\s+(?=\d{1,2}[.)]\s)/).map(function (l) { return l.trim(); }).filter(Boolean);
+        return parts.length > 1 ? parts : [raw];
+    }
+
+    // Part 4: hiện các câu hỏi chữ to, mỗi câu một dòng (trước đây dồn 1 dòng).
+    function renderInstructionText(el, page) {
+        var text = page.instruction || '';
+        el.innerHTML = '';
+        el.style.display = text ? '' : 'none';
+        el.classList.remove('speaking-question-list');
+        var items = page.part === 4 ? splitNumberedQuestions(text) : [];
+        if (items.length > 1) {
+            el.classList.add('speaking-question-list');
+            var list = document.createElement('ol');
+            list.className = 'speaking-question-lines';
+            items.forEach(function (item) {
+                var li = document.createElement('li');
+                li.textContent = item.replace(/^\d{1,2}[.)]\s*/, '');
+                list.appendChild(li);
+            });
+            el.appendChild(list);
+            return;
+        }
+        el.textContent = text;
+        el.style.whiteSpace = 'pre-line';
+    }
+
     function buildRuntimePages(partNum, rawData) {
         var pages = [];
         var data = rawData && typeof rawData === 'object' ? rawData : {};
@@ -1414,7 +1464,10 @@
                         instruction: question.audioUrl
                             ? 'Lắng nghe audio câu hỏi và trả lời.'
                             : 'Đọc câu hỏi và nhập câu trả lời của bạn.',
-                        images: [],
+                        // Part 2/3: ảnh của part hiện ở MỌI câu hỏi (học viên cần nhìn ảnh khi trả lời).
+                        images: (partNum === 2 || partNum === 3)
+                            ? (getPartImages(partNum, pageData).length ? getPartImages(partNum, pageData) : introImages.slice())
+                            : [],
                         audioUrls: audioUrls,
                         audioWaitSeconds: question.audioUrl ? [answerSeconds] : [],
                         responseSeconds: answerSeconds,
@@ -1520,8 +1573,7 @@
         if (pageTitle) pageTitle.textContent = page.title || PART_LABELS[practiceState.partNum] || 'Speaking Practice';
 
         if (pageInstruction) {
-            pageInstruction.textContent = page.instruction || '';
-            pageInstruction.style.display = page.instruction ? '' : 'none';
+            renderInstructionText(pageInstruction, page);
         }
 
         if (hintEl) {
@@ -1708,8 +1760,10 @@
                 maxScore: 50,
                 durationSeconds: Math.max(1, Math.round((Date.now() - practiceState.startAt) / 1000)),
                 metadata: {
-                    submission_kind: 'homework',
-                    band: resolvedBand,
+                    // Chỉ bài theo buổi (?buoi=) là BTVN. Bộ đề Ôn thi (?set=) trước đây cũng
+                    // gửi 'homework' → server đòi lớp/buổi → 400, học viên không nộp được.
+                    submission_kind: buoiId ? 'homework' : undefined,
+                    band: buoiId ? resolvedBand : 'Pending',
                     session_type: 'speaking',
                     class_id: classSet ? classSet.id : null,
                     class_title: classSet ? (classSet.title || (classSet.data && classSet.data.name) || '') : '',
@@ -1744,11 +1798,17 @@
             }
 
             var doneModal = document.getElementById('doneModal');
+            if (buoiId && doneModal) {
+                doneModal.querySelectorAll('a[href="speaking_cauhoi.html"]').forEach(function (a) {
+                    a.setAttribute('href', 'lop_hoc.html');
+                    a.textContent = 'Quay lại Lớp học';
+                });
+            }
             if (doneModal && window.bootstrap) {
                 new bootstrap.Modal(doneModal).show();
             } else {
                 alert('Nộp bài thành công.');
-                window.location.href = 'speaking_cauhoi.html';
+                window.location.href = buoiId ? 'lop_hoc.html' : 'speaking_cauhoi.html';
             }
         } catch (error) {
             alert(error.message || 'Không thể nộp bài.');

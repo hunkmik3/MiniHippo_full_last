@@ -56,6 +56,25 @@
             const PENDING_WRITING_LESSON_KEY = 'pending_writing_lesson';
             const lessonId = resolveRequestedLesson();
             const DEFAULT_LESSON_SCRIPT = 'js/writing/writingkey001.js';
+            // Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN — docs/APTIS_TEST_SPEC.md §4): chỉ bật
+            // khi URL có ?test=<testId>. Không có tham số này thì trang chạy y như cũ.
+            const APTIS_TEST_ID = String(urlParams.get('test') || '').trim();
+            const APTIS_TEST_MODE = Boolean(APTIS_TEST_ID);
+            const APTIS_TEST_SECTION = 'writing';
+            const aptisTestCtx = {
+                unlock: null,
+                section: null,
+                timer: null,
+                minutes: 50,
+                autoSubmitted: false,
+                lessonReady: false,
+                pendingAutoSubmit: false
+            };
+            function aptisHubUrl() {
+                return window.AptisTest
+                    ? window.AptisTest.hubUrl(APTIS_TEST_ID)
+                    : `bai_test.html?id=${encodeURIComponent(APTIS_TEST_ID)}`;
+            }
 
             function readPendingLesson() {
                 try {
@@ -225,7 +244,12 @@
                 document.head.appendChild(script);
             }
 
-            loadLessonScript();
+            if (APTIS_TEST_MODE) {
+                // Bài test: kiểm tra mở khoá + đúng bài trước rồi mới tải đề (AptisTest có sau auth.js).
+                document.addEventListener('DOMContentLoaded', initAptisWritingTest);
+            } else {
+                loadLessonScript();
+            }
 
             const writingSessionStartedAt = Date.now();
             let writingResultSubmitted = false;
@@ -239,8 +263,322 @@
                     clearTimeout(writingAutoHomeTimer);
                 }
                 writingAutoHomeTimer = setTimeout(() => {
-                    window.location.href = 'home.html';
+                    window.location.href = APTIS_TEST_MODE ? aptisHubUrl() : 'home.html';
                 }, delayMs);
+            }
+
+            // ===== Bài test Aptis (chỉ chạy khi URL có ?test=) =====
+            function escapeAptisHtml(value) {
+                return String(value || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function clearLessonLoadingState() {
+                const loadingStyle = document.getElementById('lesson-loading-style');
+                if (loadingStyle) loadingStyle.remove();
+                document.body.classList.remove('lesson-loading');
+            }
+
+            function showAptisWritingAlreadySubmitted() {
+                clearLessonLoadingState();
+                const container = document.querySelector('body > .container.py-5');
+                if (container) {
+                    container.innerHTML = `
+                        <div class="card shadow-sm border-0">
+                            <div class="card-body text-center py-5">
+                                <i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i>
+                                <h4 class="mt-3 mb-2">Bạn đã nộp phần này</h4>
+                                <p class="text-muted mb-4">Bài Writing sẽ được giáo viên chấm và thông báo kết quả.</p>
+                                <a class="btn btn-primary" href="${escapeAptisHtml(aptisHubUrl())}">Về danh sách phần thi</a>
+                            </div>
+                        </div>`;
+                }
+                const footer = document.querySelector('.footer');
+                if (footer) footer.style.setProperty('display', 'none', 'important');
+                const countdown = document.getElementById('countdownTimer');
+                if (countdown) countdown.textContent = '--:--';
+                writingCountdownStarted = true; // không chạy đồng hồ mặc định
+            }
+
+            function applyAptisWritingTestUi() {
+                const hub = aptisHubUrl();
+                // Ẩn nút xem đáp án (nếu bộ đề có) trong bài test.
+                const style = document.createElement('style');
+                style.id = 'aptisTestHideHints';
+                style.textContent = '[id$="_showanswer"], #btn_checkallquestions { display: none !important; }';
+                document.head.appendChild(style);
+
+                const homeLink = document.querySelector('.header a[href="index.html"]');
+                if (homeLink) {
+                    homeLink.setAttribute('href', hub);
+                    homeLink.addEventListener('click', (event) => {
+                        if (writingResultSubmitted) return;
+                        if (!window.confirm('Rời phần thi? Đồng hồ vẫn tiếp tục chạy, bài chưa nộp sẽ không được lưu.')) {
+                            event.preventDefault();
+                        }
+                    });
+                }
+
+                const confirmBody = document.querySelector('#confirmationModal .modal-body');
+                if (confirmBody) {
+                    confirmBody.textContent = 'Bạn đã tới trang cuối. Nộp phần Writing của bài test? Sau khi nộp bạn không sửa bài được nữa.';
+                }
+
+                const doneTitle = document.querySelector('#writingDoneModal .modal-title');
+                if (doneTitle) doneTitle.textContent = 'Đã nộp phần Writing';
+                const doneFooter = document.querySelector('#writingDoneModal .modal-footer');
+                if (doneFooter) {
+                    doneFooter.innerHTML = `<a href="${escapeAptisHtml(hub)}" class="btn btn-primary" id="aptisTestBackToHub">Về danh sách phần thi</a>`;
+                }
+            }
+
+            // Đồng hồ trang Writing do bài test điều khiển. Một số file đề tự chạy đồng hồ riêng
+            // trên #countdownTimer → chuyển id sang thẻ thật khác, để lại 1 thẻ ẩn cho chúng ghi vào.
+            function takeOverWritingCountdown() {
+                const realEl = document.getElementById('countdownTimer');
+                if (!realEl) return null;
+                realEl.id = 'aptisTestCountdown';
+                const decoy = document.createElement('span');
+                decoy.id = 'countdownTimer';
+                decoy.hidden = true;
+                decoy.style.display = 'none';
+                decoy.textContent = '50:00';
+                realEl.parentNode.insertBefore(decoy, realEl.nextSibling);
+                writingCountdownStarted = true; // chặn đồng hồ 50:00 mặc định của trang
+                return realEl;
+            }
+
+            function lockWritingInputs() {
+                document.querySelectorAll('form[id^="question"] input, form[id^="question"] textarea').forEach((el) => {
+                    el.readOnly = true;
+                });
+            }
+
+            function showAptisExpiredNotice() {
+                if (document.getElementById('aptisTestExpiredNotice')) return;
+                const notice = document.createElement('div');
+                notice.id = 'aptisTestExpiredNotice';
+                notice.className = 'alert alert-warning fw-semibold text-center mb-0 rounded-0';
+                notice.innerHTML = '<i class="bi bi-alarm me-2"></i>Hết giờ — bài được nộp tự động.';
+                const banner = document.getElementById('aptisTestBanner');
+                if (banner && banner.parentNode) {
+                    banner.parentNode.insertBefore(notice, banner.nextSibling);
+                } else {
+                    document.body.insertBefore(notice, document.body.firstChild);
+                }
+            }
+
+            function runAptisAutoSubmit() {
+                if (writingResultSubmitted) return;
+                if (!aptisTestCtx.lessonReady || !aptisTestCtx.draftReady) {
+                    aptisTestCtx.pendingAutoSubmit = true; // nộp ngay khi đề dựng xong + đã khôi phục nháp
+                    return;
+                }
+                lockWritingInputs();
+                const modalEl = document.getElementById('confirmationModal');
+                const clickConfirm = () => {
+                    const btn = document.getElementById('confirmButton');
+                    if (btn && !btn.disabled) btn.click();
+                };
+                if (!modalEl || !window.bootstrap) {
+                    clickConfirm();
+                    return;
+                }
+                if (modalEl.classList.contains('show')) {
+                    clickConfirm();
+                    return;
+                }
+                modalEl.addEventListener('shown.bs.modal', clickConfirm, { once: true });
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+
+            function handleAptisWritingExpired() {
+                if (writingResultSubmitted) return;
+                aptisTestCtx.autoSubmitted = true;
+                lockWritingInputs();
+                showAptisExpiredNotice();
+                runAptisAutoSubmit();
+            }
+
+            function initAptisWritingTest() {
+                const AT = window.AptisTest;
+                if (!AT) {
+                    showLessonLoadError(lessonId, 'Không tải được thành phần bài test. Vui lòng tải lại trang.');
+                    return;
+                }
+                const unlock = AT.requireUnlock(APTIS_TEST_ID);
+                if (!unlock) return; // đã chuyển về hub để nhập mật khẩu
+                const section = AT.sectionConfig(unlock, APTIS_TEST_SECTION);
+                const expectedLesson = String(section?.lesson || '').trim().replace(/\.js$/i, '');
+                const requestedLesson = String(urlParams.get('lesson') || '').trim().replace(/\.js$/i, '');
+                if (!section || section.enabled === false || !expectedLesson || expectedLesson !== requestedLesson) {
+                    window.location.replace(aptisHubUrl());
+                    return;
+                }
+                aptisTestCtx.unlock = unlock;
+                aptisTestCtx.section = section;
+                aptisTestCtx.minutes = Number(section.minutes) > 0 ? Number(section.minutes) : 50;
+                AT.showBanner(unlock, (AT.SECTION_LABELS && AT.SECTION_LABELS.writing) || 'Writing');
+                if (AT.isSubmittedLocally(APTIS_TEST_ID, APTIS_TEST_SECTION)) {
+                    showAptisWritingAlreadySubmitted();
+                    return;
+                }
+                // Lần trước làm xong nhưng gửi chưa được → về hub để gửi lại bài đó.
+                if (AT.redirectIfPending && AT.redirectIfPending(APTIS_TEST_ID, APTIS_TEST_SECTION)) return;
+                applyAptisWritingTestUi();
+                const countdownEl = takeOverWritingCountdown();
+                loadLessonScript();
+                startAptisWritingDraft(AT);
+                aptisTestCtx.timer = AT.startTimer({
+                    testId: APTIS_TEST_ID,
+                    section: APTIS_TEST_SECTION,
+                    minutes: aptisTestCtx.minutes,
+                    el: countdownEl,
+                    onExpire: handleAptisWritingExpired
+                });
+            }
+
+            // Bản nháp bài Writing (50 phút gõ): lưu mỗi khi gõ + mỗi 5s, khôi phục khi tải lại trang.
+            function aptisWritingFields() {
+                return Array.from(document.querySelectorAll(
+                    'form[id^="question"] textarea, form[id^="question"] input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="radio"]):not([type="checkbox"])'
+                ));
+            }
+
+            function startAptisWritingDraft(AT) {
+                const markDraftReady = () => {
+                    aptisTestCtx.draftReady = true;
+                    if (aptisTestCtx.pendingAutoSubmit && aptisTestCtx.lessonReady) {
+                        aptisTestCtx.pendingAutoSubmit = false;
+                        runAptisAutoSubmit();
+                    }
+                };
+                if (!AT.saveDraft || !AT.getDraft) { markDraftReady(); return; }
+                const save = () => {
+                    if (AT.isSubmittedLocally(APTIS_TEST_ID, APTIS_TEST_SECTION)) return;
+                    const fields = aptisWritingFields();
+                    if (fields.length) AT.saveDraft(APTIS_TEST_ID, APTIS_TEST_SECTION, fields.map((f) => f.value));
+                };
+                let lastCount = -1;
+                let stableTicks = 0;
+                let tries = 0;
+                const waitFields = setInterval(() => {
+                    const fields = aptisWritingFields();
+                    tries += 1;
+                    stableTicks = fields.length && fields.length === lastCount ? stableTicks + 1 : 0;
+                    lastCount = fields.length;
+                    if (stableTicks < 3 && tries < 80) return;   // đợi bài render xong (ổn định ~0.75s)
+                    clearInterval(waitFields);
+                    const draft = AT.getDraft(APTIS_TEST_ID, APTIS_TEST_SECTION);
+                    let restored = 0;
+                    if (Array.isArray(draft) && draft.length === fields.length) {
+                        fields.forEach((f, i) => {
+                            if (!f.value && typeof draft[i] === 'string' && draft[i]) {
+                                f.value = draft[i];
+                                f.dispatchEvent(new Event('input', { bubbles: true }));
+                                restored += 1;
+                            }
+                        });
+                    }
+                    if (restored) {
+                        const note = document.createElement('div');
+                        note.className = 'alert alert-success py-2 px-3 small';
+                        note.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:1060;';
+                        note.textContent = 'Đã khôi phục bài bạn đang làm trước khi tải lại trang.';
+                        document.body.appendChild(note);
+                        setTimeout(() => note.remove(), 5000);
+                    }
+                    markDraftReady();
+                    let saveTimer = null;
+                    document.addEventListener('input', (event) => {
+                        if (!event.target?.closest?.('form[id^="question"]')) return;
+                        clearTimeout(saveTimer);
+                        saveTimer = setTimeout(save, 400);
+                    }, true);
+                    setInterval(save, 5000);
+                }, 250);
+            }
+
+            function aptisWritingDurationSeconds() {
+                const total = aptisTestCtx.minutes * 60;
+                const remaining = aptisTestCtx.timer ? aptisTestCtx.timer.remaining() : 0;
+                return Math.max(0, total - remaining);
+            }
+
+            async function postAptisWritingPayload(payload) {
+                if (typeof window.ensureAuthToken === 'function') {
+                    try { await window.ensureAuthToken(); } catch (_) { /* ignore */ }
+                }
+                return fetch('/api/practice_results/submit', {
+                    method: 'POST',
+                    headers: window.AptisTest.authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify(payload)
+                });
+            }
+
+            // Nộp phần Writing của bài test. Trả { ok, message }. 409 (đã nộp) coi như thành công.
+            async function submitAptisWritingTest(baseMetadata, durationSeconds) {
+                const AT = window.AptisTest;
+                const unlock = aptisTestCtx.unlock;
+                const metadata = {
+                    ...baseMetadata,
+                    writing_lesson: requestedLessonForTest(),
+                    // submitMeta đặt sau → submission_kind luôn là 'aptis_test'.
+                    ...AT.submitMeta(unlock, APTIS_TEST_SECTION),
+                    // Với Writing, metadata.band là band chấm (chờ giáo viên) — giữ 'Pending';
+                    // band lớp của bài test lưu riêng ở test_band.
+                    band: 'Pending',
+                    test_band: unlock?.test?.band || null
+                };
+                const payload = {
+                    practiceType: 'writing',
+                    mode: 'test',
+                    setId: APTIS_TEST_ID,
+                    setTitle: `${unlock?.test?.title || 'Bài test'} — Writing`,
+                    totalScore: 0,
+                    maxScore: 0,
+                    durationSeconds,
+                    metadata
+                };
+                // Giữ bài tới khi server nhận → tải lại trang/mất mạng không mất bài.
+                if (AT.savePending) AT.savePending(APTIS_TEST_ID, APTIS_TEST_SECTION, payload);
+                try {
+                    let response = await postAptisWritingPayload(payload);
+                    if (response.status === 401 && typeof window.showReLoginModal === 'function') {
+                        const relogged = await window.showReLoginModal('Phiên đăng nhập đã hết hạn. Đăng nhập lại để nộp bài — bài làm vẫn được giữ nguyên.');
+                        if (relogged) response = await postAptisWritingPayload(payload);
+                    }
+                    const data = await response.json().catch(() => ({}));
+                    if (response.ok || response.status === 409) {
+                        AT.markSubmitted(APTIS_TEST_ID, APTIS_TEST_SECTION);
+                        if (aptisTestCtx.timer) aptisTestCtx.timer.stop();
+                        return { ok: true, duplicate: response.status === 409 };
+                    }
+                    return { ok: false, message: data.error || `Lỗi ${response.status}` };
+                } catch (error) {
+                    console.error('Aptis writing submit error:', error);
+                    return { ok: false, message: 'Không kết nối được máy chủ.' };
+                }
+            }
+
+            function requestedLessonForTest() {
+                return String(urlParams.get('lesson') || '').trim().replace(/\.js$/i, '');
+            }
+
+            function showAptisWritingDone() {
+                const doneBodyEl = document.getElementById('writingDoneModalBody');
+                if (doneBodyEl) {
+                    doneBodyEl.textContent = 'Đã nộp phần Writing. Bài sẽ được giáo viên chấm và thông báo kết quả. Đang quay về danh sách phần thi...';
+                }
+                const doneModalEl = document.getElementById('writingDoneModal');
+                if (doneModalEl && window.bootstrap) {
+                    new bootstrap.Modal(doneModalEl).show();
+                }
+                scheduleWritingAutoBackHome(3000);
             }
 
             function showWritingSubmitSuccessModal(savedResult = null) {
@@ -644,6 +982,8 @@
                     confirmBtn.parentNode.replaceChild(newConfirmBtn, confirmBtn);
                     let savingInProgress = false;
                     const defaultConfirmButtonHtml = newConfirmBtn.innerHTML;
+                    let aptisSubmitFailed = false;
+                    let aptisOriginalBody = null;
 
                     newConfirmBtn.addEventListener('click', async () => {
                         if (savingInProgress) return;
@@ -656,12 +996,47 @@
                         const modalBody = confirmModalEl.querySelector('.modal-body');
                         const modalCloseBtn = confirmModalEl.querySelector('.btn-close');
                         const modalReviewBtn = confirmModalEl.querySelector('[data-bs-dismiss="modal"].btn-secondary');
-                        const originalBody = modalBody.innerHTML;
-                        modalBody.innerHTML = '<div class="text-center py-3"><div class="spinner-border text-primary mb-3" role="status"></div><div class="fw-semibold">Đang nộp bài và sửa lỗi tự động...</div><div class="text-muted small mt-1">Vui lòng chờ trong giây lát</div></div>';
+                        // Bài test: lần "Nộp lại" giữ nội dung gốc của modal (không lấy thông báo lỗi).
+                        if (APTIS_TEST_MODE && aptisOriginalBody === null) aptisOriginalBody = modalBody.innerHTML;
+                        const originalBody = APTIS_TEST_MODE ? aptisOriginalBody : modalBody.innerHTML;
+                        modalBody.innerHTML = APTIS_TEST_MODE
+                            ? '<div class="text-center py-3"><div class="spinner-border text-primary mb-3" role="status"></div><div class="fw-semibold">Đang nộp bài...</div><div class="text-muted small mt-1">Vui lòng chờ trong giây lát</div></div>'
+                            : '<div class="text-center py-3"><div class="spinner-border text-primary mb-3" role="status"></div><div class="fw-semibold">Đang nộp bài và sửa lỗi tự động...</div><div class="text-muted small mt-1">Vui lòng chờ trong giây lát</div></div>';
                         if (modalCloseBtn) modalCloseBtn.style.display = 'none';
                         if (modalReviewBtn) modalReviewBtn.style.display = 'none';
 
                         try {
+                            if (APTIS_TEST_MODE) {
+                                // Bài test: chờ kết quả nộp; lỗi → hiện lỗi + nút "Nộp lại" (cùng client_submission_id).
+                                const submission = collectWritingSubmission();
+                                const durationSeconds = aptisWritingDurationSeconds();
+                                const aiUsage = detectAiUsageRisk(submission, durationSeconds);
+                                const outcome = await submitAptisWritingTest({
+                                    band: 'Pending',
+                                    source: 'writing_question',
+                                    user_answers: submission.userAnswers,
+                                    total_words: submission.totalWords,
+                                    ai_usage_probability: aiUsage.probability,
+                                    ai_usage_threshold: aiUsage.threshold,
+                                    ai_usage_label: aiUsage.label,
+                                    ai_usage_reasons: aiUsage.reasons,
+                                    ai_usage_metrics: aiUsage.metrics,
+                                    writing_submitted_at: new Date().toISOString(),
+                                    auto_submitted: aptisTestCtx.autoSubmitted
+                                }, durationSeconds);
+                                if (outcome.ok) {
+                                    aptisSubmitFailed = false;
+                                    writingResultSubmitted = true;
+                                    showAptisWritingDone();
+                                } else {
+                                    aptisSubmitFailed = true;
+                                    modalBody.innerHTML = `<div class="text-center py-3"><div class="text-danger fw-semibold">Nộp bài chưa thành công</div><div class="text-danger small mt-1">${escapeAptisHtml(outcome.message)}</div><div class="text-muted small mt-2">Bài làm vẫn được giữ nguyên. Kiểm tra mạng rồi bấm "Nộp lại".</div></div>`;
+                                    if (!aptisTestCtx.autoSubmitted) {
+                                        if (modalCloseBtn) modalCloseBtn.style.display = '';
+                                        if (modalReviewBtn) modalReviewBtn.style.display = '';
+                                    }
+                                }
+                            } else
                             // Save result once after grading
                             if (!writingResultSubmitted && typeof window.submitPracticeResult === 'function') {
                                 const lessonId = new URLSearchParams(window.location.search).get('lesson') || 'unknown';
@@ -717,7 +1092,7 @@
                         } finally {
                             savingInProgress = false;
                             newConfirmBtn.disabled = false;
-                            newConfirmBtn.innerHTML = defaultConfirmButtonHtml;
+                            newConfirmBtn.innerHTML = (APTIS_TEST_MODE && aptisSubmitFailed) ? 'Nộp lại' : defaultConfirmButtonHtml;
                             // Close confirm modal on success
                             if (writingResultSubmitted) {
                                 const confirmModal = bootstrap.Modal.getInstance(confirmModalEl);
@@ -725,6 +1100,26 @@
                             }
                         }
                     });
+
+                    if (APTIS_TEST_MODE) {
+                        // Đóng modal lỗi để xem lại bài → lần mở sau hiện lại nội dung xác nhận gốc.
+                        const confirmModalEl = document.getElementById('confirmationModal');
+                        if (confirmModalEl) {
+                            confirmModalEl.addEventListener('hidden.bs.modal', () => {
+                                if (aptisSubmitFailed && !savingInProgress && aptisOriginalBody !== null) {
+                                    confirmModalEl.querySelector('.modal-body').innerHTML = aptisOriginalBody;
+                                }
+                            });
+                        }
+                    }
+                }
+
+                if (APTIS_TEST_MODE) {
+                    aptisTestCtx.lessonReady = true;
+                    if (aptisTestCtx.pendingAutoSubmit) {
+                        aptisTestCtx.pendingAutoSubmit = false;
+                        runAptisAutoSubmit();
+                    }
                 }
             };
         })();
@@ -931,6 +1326,7 @@
 
     <script src="js/home.js"></script>
     <script src="js/auth.js"></script>
+    <script src="js/aptis_test_common.js"></script>
     <script src="js/demo_embed.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="js/copy_paste_guard.js"></script>

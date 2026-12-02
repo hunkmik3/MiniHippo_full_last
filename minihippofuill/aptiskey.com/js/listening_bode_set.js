@@ -2,7 +2,16 @@
     const query = new URLSearchParams(window.location.search);
     const setId = query.get('set');
     const fromSource = (query.get('from') || '').toLowerCase();
-    const returnPage = fromSource === 'lop_hoc' ? 'lop_hoc.html' : 'listening_bode.html';
+    // Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN — docs/APTIS_TEST_SPEC.md §4): chỉ bật
+    // khi URL có ?test=<testId>. Không có tham số này thì trang chạy y như cũ.
+    const aptisTest = window.AptisTest || null;
+    const TEST_MODE = Boolean(String(query.get('test') || '').trim());
+    const testId = TEST_MODE ? String(query.get('test') || '').trim() : '';
+    const TEST_SECTION = 'listening';
+    const testCtx = { unlock: null, section: null, timer: null, payload: null, autoSubmitted: false };
+    const returnPage = TEST_MODE && aptisTest
+        ? aptisTest.hubUrl(testId)
+        : (fromSource === 'lop_hoc' ? 'lop_hoc.html' : 'listening_bode.html');
     // Ngữ cảnh buổi khi Key mở từ 1 buổi (tuần tự sau BTVN) — để tổng hợp kết quả theo buổi.
     const keySessionNumber = parseInt(query.get('session'), 10);
     const keyClassId = (query.get('classId') || '').trim();
@@ -382,13 +391,45 @@
         });
     }
 
-    // Audio player setup with play count limit
-    function setupAudioPlayer(audioId, playButtonId, playIconId, playCountLabelId, maxPlays = 2) {
+    // Bài test: lượt nghe lưu lại theo từng câu để tải lại trang không được nghe thêm.
+    function playCountStorageKey() {
+        let userId = 'guest';
+        try {
+            userId = String((typeof getCurrentUser === 'function' ? getCurrentUser() : null)?.id || 'guest');
+        } catch (_) { /* ignore */ }
+        return `aptis_test_plays_${testId}_${TEST_SECTION}_${userId}`;
+    }
+
+    function restoreTestPlayCounts() {
+        if (!TEST_MODE) return;
+        try {
+            const saved = JSON.parse(localStorage.getItem(playCountStorageKey()) || '{}');
+            Object.keys(saved || {}).forEach((key) => {
+                const count = Number(saved[key]?.count);
+                const maxPlays = Number(saved[key]?.maxPlays) || 2;
+                if (Number.isFinite(count) && count > 0) {
+                    audioPlayCounts[key] = { count, maxPlays };
+                }
+            });
+        } catch (_) { /* ignore */ }
+    }
+
+    function persistTestPlayCounts() {
+        if (!TEST_MODE) return;
+        try {
+            localStorage.setItem(playCountStorageKey(), JSON.stringify(audioPlayCounts));
+        } catch (_) { /* ignore */ }
+    }
+
+    // Audio player setup with play count limit.
+    // countKey: khoá đếm lượt nghe (mặc định = audioId). Part 1 dùng chung 1 thẻ <audio>
+    // cho 13 câu nên đếm theo từng câu (part1-q<index>) — Back/Next không reset lượt nghe.
+    function setupAudioPlayer(audioId, playButtonId, playIconId, playCountLabelId, maxPlays = 2, countKey = audioId) {
         const audio = document.getElementById(audioId);
         const playBtn = document.getElementById(playButtonId);
         const playIcon = document.getElementById(playIconId);
         const playCountLabel = document.getElementById(playCountLabelId);
-        
+
         if (!audio || !playBtn || !playIcon) return;
 
         // Stop audio first
@@ -397,14 +438,14 @@
         playIcon.classList.remove('bi-pause-fill');
         playIcon.classList.add('bi-play-fill');
 
-        if (!audioPlayCounts[audioId]) {
-            audioPlayCounts[audioId] = { count: 0, maxPlays };
+        if (!audioPlayCounts[countKey]) {
+            audioPlayCounts[countKey] = { count: 0, maxPlays };
         }
 
         const updatePlayCount = () => {
-            const remaining = audioPlayCounts[audioId].maxPlays - audioPlayCounts[audioId].count;
+            const remaining = Math.max(0, audioPlayCounts[countKey].maxPlays - audioPlayCounts[countKey].count);
             if (playCountLabel) {
-                playCountLabel.textContent = `${remaining} of ${audioPlayCounts[audioId].maxPlays} plays remaining`;
+                playCountLabel.textContent = `${remaining} of ${audioPlayCounts[countKey].maxPlays} plays remaining`;
             }
             if (remaining <= 0) {
                 playBtn.disabled = true;
@@ -424,12 +465,13 @@
 
         // Create new click handler
         playBtn._clickHandler = () => {
-            if (audioPlayCounts[audioId].count >= audioPlayCounts[audioId].maxPlays) {
+            if (audioPlayCounts[countKey].count >= audioPlayCounts[countKey].maxPlays) {
                 return;
             }
 
             if (audio.paused) {
-                audioPlayCounts[audioId].count += 1;
+                audioPlayCounts[countKey].count += 1;
+                persistTestPlayCounts();
                 updatePlayCount();
                 audio.play().then(() => {
                     playIcon.classList.remove('bi-play-fill');
@@ -570,7 +612,7 @@
         
         // Key Listening không dùng audio, chỉ học key + làm lại câu hỏi.
         if (audioBar) {
-            if (isKeyListeningSet()) {
+            if (!TEST_MODE && isKeyListeningSet()) {
                 setAudioBarVisible(audioBar, false);
                 clearAudioSource(audio);
             } else if (question.audioUrl && question.audioUrl.trim()) {
@@ -582,8 +624,8 @@
                     // Use audioUrl as-is (should be GitHub raw URL from admin)
                     const normalizedUrl = normalizeAudioUrl(question.audioUrl);
                     audio.src = normalizedUrl;
-                    // Setup audio player again for new question
-                    setupAudioPlayer('part1-audioPlayer', 'part1-playButton', 'part1-playIcon', 'part1-playCountLabel');
+                    // Setup audio player again for new question (đếm lượt nghe riêng từng câu)
+                    setupAudioPlayer('part1-audioPlayer', 'part1-playButton', 'part1-playIcon', 'part1-playCountLabel', 2, `part1-q${index}`);
                 }
             } else {
                 setAudioBarVisible(audioBar, false);
@@ -596,7 +638,7 @@
         if (transcriptContent) {
             // Preserve line breaks from admin textarea
             const formattedTranscript = (question.transcript || '').replace(/\n/g, '<br>');
-            transcriptContent.innerHTML = formattedTranscript;
+            transcriptContent.innerHTML = TEST_MODE ? '' : formattedTranscript;
         }
 
         // Restore saved answer
@@ -613,21 +655,9 @@
             });
         });
 
-        // Reset play count for new question
-        if (audioPlayCounts['part1-audioPlayer']) {
-            audioPlayCounts['part1-audioPlayer'].count = 0;
-        }
-        
-        // Update play count label and button state
-        const playCountLabel = document.getElementById('part1-playCountLabel');
-        if (playCountLabel) {
-            playCountLabel.textContent = `2 of 2 plays remaining`;
-        }
-        const playBtn = document.getElementById('part1-playButton');
-        if (playBtn) {
-            playBtn.disabled = false;
-            playBtn.style.opacity = '1';
-        }
+        // Lượt nghe Part 1 được đếm theo từng câu (khoá part1-q<index> trong setupAudioPlayer):
+        // trước đây đoạn này đặt lại về 0 mỗi lần dựng lại câu → bấm Back/Next là nghe lại
+        // được vô hạn. Câu mới vẫn bắt đầu với 2 lượt vì có khoá riêng.
     }
 
     function updatePart1NavButtons() {
@@ -691,7 +721,7 @@
         
         // Key Listening không dùng audio, chỉ học key + làm lại câu hỏi.
         if (audioBar) {
-            if (isKeyListeningSet()) {
+            if (!TEST_MODE && isKeyListeningSet()) {
                 setAudioBarVisible(audioBar, false);
                 clearAudioSource(audio);
             } else if (part2.audioUrl && part2.audioUrl.trim()) {
@@ -711,7 +741,7 @@
         if (transcriptContent) {
             // Preserve line breaks from admin textarea
             const formattedTranscript = (part2.transcript || '').replace(/\n/g, '<br>');
-            transcriptContent.innerHTML = formattedTranscript;
+            transcriptContent.innerHTML = TEST_MODE ? '' : formattedTranscript;
         }
 
         const showTranscriptBtn = document.getElementById('part2-showTranscriptButton');
@@ -788,7 +818,7 @@
         
         // Key Listening không dùng audio, chỉ học key + làm lại câu hỏi.
         if (audioBar) {
-            if (isKeyListeningSet()) {
+            if (!TEST_MODE && isKeyListeningSet()) {
                 setAudioBarVisible(audioBar, false);
                 clearAudioSource(audio);
             } else if (part3.audioUrl && part3.audioUrl.trim()) {
@@ -808,7 +838,7 @@
         if (transcriptContent) {
             // Preserve line breaks from admin textarea
             const formattedTranscript = (part3.transcript || '').replace(/\n/g, '<br>');
-            transcriptContent.innerHTML = formattedTranscript;
+            transcriptContent.innerHTML = TEST_MODE ? '' : formattedTranscript;
         }
 
         const showTranscriptBtn = document.getElementById('part3-showTranscriptButton');
@@ -1007,7 +1037,7 @@
         
         // Key Listening không dùng audio, chỉ học key + làm lại câu hỏi.
         if (audioBar) {
-            if (isKeyListeningSet()) {
+            if (!TEST_MODE && isKeyListeningSet()) {
                 setAudioBarVisible(audioBar, false);
                 clearAudioSource(audio);
             } else if (question.audioUrl && question.audioUrl.trim()) {
@@ -1028,7 +1058,7 @@
         if (transcriptContent) {
             // Preserve line breaks from admin textarea
             const formattedTranscript = (question.transcript || '').replace(/\n/g, '<br>');
-            transcriptContent.innerHTML = formattedTranscript;
+            transcriptContent.innerHTML = TEST_MODE ? '' : formattedTranscript;
         }
 
         // Setup transcript toggle
@@ -1287,6 +1317,26 @@
         const part3Result = evaluatePart3(data.part3);
         const part4Result = evaluatePart4(data.part4);
 
+        if (TEST_MODE) {
+            finishAptisTest({
+                totalScore: part1Result.score + part2Result.score + part3Result.score + part4Result.score,
+                totalPossible: part1Result.total + part2Result.total + part3Result.total + part4Result.total,
+                partScores: {
+                    part1: { score: part1Result.score, total: part1Result.total },
+                    part2: { score: part2Result.score, total: part2Result.total },
+                    part3: { score: part3Result.score, total: part3Result.total },
+                    part4: { score: part4Result.score, total: part4Result.total }
+                },
+                keyReview: buildKeyReview([
+                    ['Part 1', part1Result],
+                    ['Part 2', part2Result],
+                    ['Part 3', part3Result],
+                    ['Part 4', part4Result]
+                ])
+            });
+            return;
+        }
+
         renderPart1Comparison(part1Result);
         renderPart2Comparison(part2Result);
         renderPart3Comparison(part3Result);
@@ -1418,7 +1468,8 @@
         const intro = set.data?.intro || {};
         const introContent = String(intro.content || '').trim();
         const introTitle = String(intro.title || '').trim();
-        if (introContent || introTitle) {
+        // Bài test: bỏ trang giới thiệu (trang học key), vào thẳng câu hỏi.
+        if (!TEST_MODE && (introContent || introTitle)) {
             mapping.push({ part: 'intro', questionIndex: 0 });
         }
         
@@ -1463,15 +1514,279 @@
         state.questionMapping = buildQuestionMapping(set);
         state.totalSteps = state.questionMapping.length;
 
-        renderIntro(set.data?.intro);
+        if (!TEST_MODE) {
+            renderIntro(set.data?.intro);
+        }
         renderPart1(set.data?.part1);
         renderPart2(set.data?.part2);
         renderPart3(set.data?.part3);
         renderPart4(set.data?.part4);
 
-        startCountdown(set.duration_minutes);
+        if (!TEST_MODE) {
+            startCountdown(set.duration_minutes);
+        }
         attachNavigation();
         showStep(1);
+        if (TEST_MODE) {
+            startAptisTestTimer();
+        }
+    }
+
+    // ===== Bài test Aptis (chỉ chạy khi URL có ?test=) =====
+    function aptisTestSectionLabel() {
+        return (aptisTest && aptisTest.SECTION_LABELS && aptisTest.SECTION_LABELS[TEST_SECTION]) || 'Listening';
+    }
+
+    function applyAptisTestUi() {
+        // Ẩn mọi gợi ý: Check result + Show paragraph (transcript) — kể cả nút Part 4 dựng động.
+        if (!document.getElementById('aptisTestHideHints')) {
+            const style = document.createElement('style');
+            style.id = 'aptisTestHideHints';
+            style.textContent = '#checkResultButton, [id$="-showTranscriptButton"], [id^="part4-showTranscript"],'
+                + ' [id*="-transcriptBox"], .practice-feedback { display: none !important; }';
+            document.head.appendChild(style);
+        }
+        if (refs.checkButton) refs.checkButton.style.display = 'none';
+    }
+
+    function startAptisTestTimer() {
+        if (testCtx.timer || !aptisTest) return;
+        testCtx.timer = aptisTest.startTimer({
+            testId,
+            section: TEST_SECTION,
+            minutes: Number(testCtx.section?.minutes) || state.data?.duration_minutes || 35,
+            el: refs.countdown,
+            onExpire: handleAptisTestExpired
+        });
+    }
+
+    function handleAptisTestExpired() {
+        if (state.completed || state.isSubmitting) return;
+        testCtx.autoSubmitted = true;
+        stopAllAudio();
+        const instance = refs.submitModal && window.bootstrap ? bootstrap.Modal.getInstance(refs.submitModal) : null;
+        if (instance) instance.hide();
+        // Hết giờ → nộp tự động bằng đúng đường nộp bình thường (nút "Submit" trong modal).
+        const confirmButton = document.getElementById('confirmSubmitBtn');
+        if (confirmButton) {
+            confirmButton.click();
+        } else {
+            state.isSubmitting = true;
+            completePractice();
+        }
+    }
+
+    function ensureAptisTestPanel() {
+        let panel = document.getElementById('aptisTestResultPanel');
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = 'aptisTestResultPanel';
+            panel.className = 'container my-5';
+            const main = document.querySelector('main');
+            if (main && main.parentNode) {
+                main.parentNode.insertBefore(panel, main.nextSibling);
+            } else {
+                document.body.appendChild(panel);
+            }
+        }
+        panel.style.display = 'block';
+        return panel;
+    }
+
+    function renderAptisTestStatus(status, info = {}) {
+        const panel = ensureAptisTestPanel();
+        const label = aptisTestSectionLabel();
+        const hub = escapeHtml(returnPage);
+        const expiredNote = testCtx.autoSubmitted
+            ? '<div class="alert alert-warning fw-semibold mb-3"><i class="bi bi-alarm me-2"></i>Hết giờ — bài được nộp tự động.</div>'
+            : '';
+        let body = '';
+        if (status === 'sending') {
+            body = `
+                <div class="spinner-border text-primary mb-3" role="status"></div>
+                <h4 class="mb-0">Đang nộp phần ${escapeHtml(label)}...</h4>`;
+        } else if (status === 'done') {
+            body = `
+                <i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i>
+                <h4 class="mt-3 mb-2">Đã nộp phần ${escapeHtml(label)}.</h4>
+                <p class="text-muted mb-4">Kết quả sẽ được giáo viên thông báo.</p>
+                <a class="btn btn-primary" id="aptisTestBackToHub" href="${hub}">Về danh sách phần thi</a>`;
+        } else {
+            body = `
+                <i class="bi bi-exclamation-triangle-fill text-danger" style="font-size: 3rem;"></i>
+                <h4 class="mt-3 mb-2">Nộp bài chưa thành công</h4>
+                <p class="text-danger mb-1">${escapeHtml(info.message || 'Không kết nối được máy chủ.')}</p>
+                <p class="text-muted mb-4">Bài làm vẫn được giữ trên trang này. Hãy kiểm tra mạng rồi bấm "Nộp lại".</p>
+                <button type="button" class="btn btn-danger" id="aptisTestRetryBtn">Nộp lại</button>`;
+        }
+        panel.innerHTML = `
+            ${expiredNote}
+            <div class="card shadow-sm border-0">
+                <div class="card-body text-center py-5">${body}</div>
+            </div>`;
+        const retry = panel.querySelector('#aptisTestRetryBtn');
+        if (retry) {
+            retry.addEventListener('click', () => sendAptisTestSubmission());
+        }
+        // Nút cuối "The end" chỉ hiện khi đã nộp xong (đưa về trang hub của bài test).
+        if (refs.nextButton) {
+            refs.nextButton.style.display = status === 'done' ? '' : 'none';
+        }
+    }
+
+    async function postAptisTestPayload() {
+        if (typeof window.ensureAuthToken === 'function') {
+            try { await window.ensureAuthToken(); } catch (_) { /* ignore */ }
+        }
+        return fetch('/api/practice_results/submit', {
+            method: 'POST',
+            headers: aptisTest.authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify(testCtx.payload)
+        });
+    }
+
+    async function sendAptisTestSubmission() {
+        if (!testCtx.payload || testCtx.sending) return;
+        testCtx.sending = true;
+        renderAptisTestStatus('sending');
+        try {
+            let response = await postAptisTestPayload();
+            if (response.status === 401 && typeof window.showReLoginModal === 'function') {
+                const relogged = await window.showReLoginModal('Phiên đăng nhập đã hết hạn. Đăng nhập lại để nộp bài — bài làm vẫn được giữ nguyên.');
+                if (relogged) response = await postAptisTestPayload();
+            }
+            const data = await response.json().catch(() => ({}));
+            // 409 = phần này đã được nộp trước đó (vd. nộp ở tab khác) → coi như đã nộp.
+            if (response.ok || response.status === 409) {
+                aptisTest.markSubmitted(testId, TEST_SECTION);
+                try { localStorage.removeItem(playCountStorageKey()); } catch (_) { /* ignore */ }
+                renderAptisTestStatus('done');
+                return;
+            }
+            renderAptisTestStatus('error', { message: data.error || `Lỗi ${response.status}` });
+        } catch (error) {
+            console.error('Aptis test submit error:', error);
+            renderAptisTestStatus('error', { message: 'Không kết nối được máy chủ.' });
+        } finally {
+            testCtx.sending = false;
+        }
+    }
+
+    // Đóng hộp xác nhận nộp kể cả khi nó còn đang mở dở (Bootstrap bỏ qua hide() lúc đang chuyển cảnh).
+    function forceHideSubmitModal() {
+        if (!refs.submitModal || !window.bootstrap) return;
+        const instance = bootstrap.Modal.getInstance(refs.submitModal);
+        if (!instance) return;
+        instance.hide();
+        if (refs.submitModal.classList.contains('show')) {
+            refs.submitModal.addEventListener('shown.bs.modal', () => instance.hide(), { once: true });
+        }
+    }
+
+    function finishAptisTest({ totalScore, totalPossible, partScores, keyReview }) {
+        state.completed = true;
+        forceHideSubmitModal();
+        if (testCtx.timer) testCtx.timer.stop();
+        stopAllAudio();
+        const totalSeconds = (Number(testCtx.section?.minutes) || state.data?.duration_minutes || 35) * 60;
+        const remaining = testCtx.timer ? testCtx.timer.remaining() : 0;
+        const durationSeconds = Math.max(0, totalSeconds - remaining);
+
+        // Bài test: không hiện đáp án / bảng so sánh / điểm cho học viên.
+        refs.content.style.display = 'none';
+        refs.resultContainer.style.display = 'none';
+        if (refs.backButton) refs.backButton.style.display = 'none';
+        if (refs.checkButton) refs.checkButton.style.display = 'none';
+        if (refs.nextButton) {
+            refs.nextButton.textContent = 'The end';
+            refs.nextButton.onclick = () => {
+                window.location.href = returnPage;
+            };
+        }
+
+        const unlock = testCtx.unlock;
+        const metadata = {
+            source: 'listening_bode_set',
+            key_review: keyReview,
+            practice_set_id: state.data?.id || setId,
+            practice_set_title: state.setTitle,
+            // submitMeta đặt sau cùng → submission_kind luôn là 'aptis_test'.
+            ...aptisTest.submitMeta(unlock, TEST_SECTION)
+        };
+        testCtx.payload = {
+            practiceType: 'listening',
+            mode: 'test',
+            setId: testId,
+            setTitle: `${unlock?.test?.title || 'Bài test'} — ${aptisTestSectionLabel()}`,
+            totalScore,
+            maxScore: totalPossible,
+            durationSeconds,
+            partScores,
+            metadata
+        };
+        // Giữ bài đã làm tới khi server nhận → tải lại trang không mất bài / không nộp bài trắng.
+        aptisTest.savePending(testId, TEST_SECTION, testCtx.payload);
+        sendAptisTestSubmission();
+    }
+
+    function showAptisTestAlreadySubmitted() {
+        if (refs.loading) {
+            refs.loading.style.display = 'block';
+            refs.loading.innerHTML = `
+                <div class="card shadow-sm border-0">
+                    <div class="card-body text-center py-5">
+                        <i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i>
+                        <h4 class="mt-3 mb-2">Bạn đã nộp phần này</h4>
+                        <p class="text-muted mb-4">Kết quả sẽ được giáo viên thông báo.</p>
+                        <a class="btn btn-primary" href="${escapeHtml(returnPage)}">Về danh sách phần thi</a>
+                    </div>
+                </div>`;
+        }
+        // .footer có display:flex !important trong lesson-ui.css → phải ẩn bằng !important.
+        const footer = document.querySelector('.footer');
+        if (footer) footer.style.setProperty('display', 'none', 'important');
+        if (refs.countdown) refs.countdown.textContent = '--:--';
+    }
+
+    // Kiểm tra mở khoá + đúng bộ đề của bài test. Trả về false nếu không được làm bài.
+    function prepareAptisTestMode() {
+        if (!aptisTest) {
+            if (refs.loading) {
+                refs.loading.innerHTML = '<div class="alert alert-danger">Không tải được thành phần bài test. Vui lòng tải lại trang.</div>';
+            }
+            return false;
+        }
+        const unlock = aptisTest.requireUnlock(testId);
+        if (!unlock) return false; // đã chuyển về hub để nhập mật khẩu
+        const section = aptisTest.sectionConfig(unlock, TEST_SECTION);
+        if (!section || section.enabled === false || String(section.set_id || '') !== String(setId)) {
+            window.location.replace(returnPage);
+            return false;
+        }
+        testCtx.unlock = unlock;
+        testCtx.section = section;
+        aptisTest.showBanner(unlock, aptisTestSectionLabel());
+        if (aptisTest.isSubmittedLocally(testId, TEST_SECTION)) {
+            showAptisTestAlreadySubmitted();
+            return false;
+        }
+        // Lần trước làm xong nhưng gửi chưa được → về hub để gửi lại bài đó.
+        if (aptisTest.redirectIfPending && aptisTest.redirectIfPending(testId, TEST_SECTION)) return false;
+        applyAptisTestUi();
+        restoreTestPlayCounts();
+        if (refs.countdown && Number(section.minutes) > 0) {
+            refs.countdown.textContent = aptisTest.formatClock(Number(section.minutes) * 60);
+        }
+        const homeLink = document.getElementById('listening-set-home-link');
+        if (homeLink) {
+            homeLink.addEventListener('click', (event) => {
+                if (state.completed) return;
+                if (!window.confirm('Rời phần thi? Đồng hồ vẫn tiếp tục chạy, bài chưa nộp sẽ không được lưu.')) {
+                    event.preventDefault();
+                }
+            });
+        }
+        return true;
     }
 
     async function loadPracticeSet(options = {}) {
@@ -1509,6 +1824,16 @@
         if (typeof requireAuth === 'function') {
             const ok = await requireAuth();
             if (!ok) {
+                return;
+            }
+        }
+        if (TEST_MODE && !prepareAptisTestMode()) {
+            return;
+        }
+        if (!TEST_MODE && window.AptisTest?.activeTestForSet) {
+            const activeTestId = window.AptisTest.activeTestForSet('listening', setId);
+            if (activeTestId) {
+                window.location.replace(`listening_bode_set.html?set=${encodeURIComponent(setId)}&test=${encodeURIComponent(activeTestId)}`);
                 return;
             }
         }

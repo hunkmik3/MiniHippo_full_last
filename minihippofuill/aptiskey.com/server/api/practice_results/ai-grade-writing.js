@@ -49,7 +49,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: 'Bạn không có quyền chấm bài này' });
     }
     // Lớp Học (BTVN) đã tắt AI chấm bài — giáo viên chấm & trả bài.
-    if (!isAdmin && String(result?.metadata?.submission_kind || '').toLowerCase() === 'homework') {
+    if (!isAdmin && ['homework', 'aptis_test'].includes(String(result?.metadata?.submission_kind || '').toLowerCase())) {
       return res.status(403).json({ error: 'Bài Lớp Học không dùng AI chấm — giáo viên sẽ chấm và nhận xét.' });
     }
 

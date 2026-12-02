@@ -2,11 +2,30 @@ import parseBody from '../_utils/parseBody.js';
 import { insertInto, selectFrom } from '../_utils/supabase.js';
 import { verifyUserRequest } from '../_utils/auth.js';
 import { autoGradeWritingSubmission } from '../_utils/writingAutoGrade.js';
+import { verifyTestToken } from '../_utils/testToken.js';
+
+// Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN) — docs/APTIS_TEST_SPEC.md.
+const APTIS_TEST_SECTIONS = new Set(['listening', 'reading', 'speaking', 'writing']);
+const APTIS_TEST_CLOSE_GRACE_MS = 30 * 60 * 1000;   // nộp muộn tối đa 30 phút sau giờ đóng (đang làm dở)
 
 function parseSessionNumber(value) {
   const number = Number(value);
   if (!Number.isFinite(number) || number <= 0) return null;
   return Math.trunc(number);
+}
+
+// Bài test Aptis: học viên chỉ cần biết đã nộp thành công — không trả điểm tự tính
+// hay đáp án đúng (key_review) về trình duyệt (giáo viên công bố kết quả sau).
+function publicResult(row, isAdminSubmitter) {
+  const kind = String(row?.metadata?.submission_kind || '').toLowerCase();
+  if (isAdminSubmitter || kind !== 'aptis_test') return row;
+  const md = row.metadata || {};
+  return {
+    id: row.id,
+    practice_type: row.practice_type,
+    submitted_at: row.submitted_at,
+    metadata: { submission_kind: 'aptis_test', test_id: md.test_id, test_section: md.test_section }
+  };
 }
 
 export default async function handler(req, res) {
@@ -149,8 +168,56 @@ export default async function handler(req, res) {
         limit: 1
       });
       if (Array.isArray(existing) && existing[0]) {
-        return res.status(200).json({ success: true, duplicate: true, result: existing[0] });
+        return res.status(200).json({ success: true, duplicate: true, result: publicResult(existing[0], isAdminSubmitter) });
       }
+    }
+
+    // Bài test Aptis: phải có token mở khoá hợp lệ (đã nhập đúng mật khẩu), bài chưa
+    // đóng quá hạn, và mỗi phần chỉ nộp 1 lần.
+    if (String(mergedMetadata?.submission_kind || '').toLowerCase() === 'aptis_test') {
+      const testId = String(mergedMetadata.test_id || setId || '');
+      const section = String(mergedMetadata.test_section || '').toLowerCase();
+      if (!APTIS_TEST_SECTIONS.has(section)) {
+        return res.status(400).json({ error: 'Thiếu phần thi (listening/reading/speaking/writing).' });
+      }
+      if (normalizedPracticeType !== section) {
+        return res.status(400).json({ error: 'Loại bài không khớp với phần thi.' });
+      }
+      if (!isAdminSubmitter) {
+        const check = verifyTestToken(mergedMetadata.test_token, testId, authResult.user.id);
+        if (!check.ok) return res.status(403).json({ error: check.error });
+      }
+      const test = await selectFrom('practice_sets', {
+        columns: 'id,title,kind:data->>__practice_type,closes_at:data->>closes_at,test_kind:data->>test_kind',
+        filters: [{ column: 'id', value: testId }],
+        single: true
+      });
+      if (!test || test.kind !== 'aptis_test') return res.status(404).json({ error: 'Không tìm thấy bài test.' });
+      const closesAt = Date.parse(test.closes_at || '');
+      if (!isAdminSubmitter && Number.isFinite(closesAt) && Date.now() > closesAt + APTIS_TEST_CLOSE_GRACE_MS) {
+        return res.status(403).json({ error: 'Bài test đã đóng, không nhận bài nộp nữa.' });
+      }
+      if (!isAdminSubmitter) {
+        const done = await selectFrom('practice_results', {
+          columns: 'id',
+          filters: [
+            { column: 'user_id', value: authResult.user.id },
+            { column: 'metadata->>submission_kind', value: 'aptis_test' },
+            { column: 'metadata->>test_id', value: testId },
+            { column: 'metadata->>test_section', value: section }
+          ],
+          limit: 1
+        });
+        if (Array.isArray(done) && done[0]) {
+          return res.status(409).json({ error: 'Bạn đã nộp phần này rồi.', result: done[0] });
+        }
+      }
+      delete mergedMetadata.test_token;
+      mergedMetadata.test_id = testId;
+      mergedMetadata.test_section = section;
+      mergedMetadata.test_kind = test.test_kind || mergedMetadata.test_kind || null;
+      mergedMetadata.test_title = test.title || mergedMetadata.test_title || null;
+      mergedMetadata.test_verified = true;
     }
 
     if (normalizedPracticeType === 'writing') {
@@ -162,7 +229,9 @@ export default async function handler(req, res) {
 
     // Lớp Học (BTVN) KHÔNG còn AI sửa lỗi tự động — giáo viên chấm & trả bài.
     // (Trước đây AI chạy TRƯỚC khi lưu nên AI chậm có thể làm hỏng cả lượt nộp.)
-    if (normalizedPracticeType === 'writing' && !isHomeworkSubmission) {
+    // Bài test Aptis cũng do giáo viên chấm → không AI sửa lỗi khi nộp.
+    const isAptisTestSubmission = String(mergedMetadata?.submission_kind || '').toLowerCase() === 'aptis_test';
+    if (normalizedPracticeType === 'writing' && !isHomeworkSubmission && !isAptisTestSubmission) {
       const autoGrade = await autoGradeWritingSubmission({
         metadata: mergedMetadata || {},
         setTitle
@@ -181,7 +250,8 @@ export default async function handler(req, res) {
         user_id: authResult.user.id,
         practice_type: dbPracticeType,
         practice_mode: mode,
-        set_id: setId || null,
+        // Bài test Aptis: luôn gắn set_id = id bài test (trang admin lọc bài nộp theo set_id).
+        set_id: (isAptisTestSubmission ? (mergedMetadata.test_id || setId) : setId) || null,
         set_title: setTitle || null,
         total_score: numericTotal,
         max_score: numericMax,
@@ -194,7 +264,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
-      result: record
+      result: publicResult(record, isAdminSubmitter)
     });
   } catch (error) {
     console.error('practice_results submit error:', error);

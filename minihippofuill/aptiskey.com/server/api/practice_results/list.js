@@ -14,7 +14,13 @@ const SUMMARY_METADATA_KEYS = [
   'class_title',
   'band',
   'total_questions',
-  'total_correct'
+  'total_correct',
+  // Bài test Aptis (docs/APTIS_TEST_SPEC.md)
+  'test_id',
+  'test_section',
+  'test_kind',
+  'test_title',
+  'admin_graded_at'
 ];
 const SUMMARY_COLUMNS = [
   'id',

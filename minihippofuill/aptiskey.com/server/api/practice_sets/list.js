@@ -1,4 +1,5 @@
 import { selectFrom } from '../_utils/supabase.js';
+import { redactAptisTest } from './tests.js';
 
 // fields=summary: chỉ tên + loại bộ đề (dựng dropdown), không kéo cột data chứa
 // nguyên đề thi -> đỡ tốn băng thông Supabase.
@@ -67,7 +68,9 @@ export default async function handler(req, res) {
       ? normalizedSets.filter((set) => resolveLogicalType(set) === type)
       : normalizedSets
     ).map((set) => {
-      if (!summary) return set;
+      // list công khai (không đăng nhập): bài test Aptis chỉ còn tóm tắt — không lộ
+      // mật khẩu / đề. Admin đọc đầy đủ qua /api/practice_sets/test-admin.
+      if (!summary) return sessionMeta ? set : redactAptisTest(set);
       const { logical, ...rest } = set;
       return { ...rest, logical_type: resolveLogicalType(set) };
     });

@@ -25,6 +25,22 @@ const CLASSROOM_ONLY_PATHS = new Set([
 const CLASSROOM_ALLOWED_EXTRA_PATHS = new Set([
     '/lesson_history'
 ]);
+// Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN — docs/APTIS_TEST_SPEC.md): trang hub +
+// trang thi Speaking dùng chung cho HV Lớp học và Ôn thi. Server kiểm tra quyền + mật khẩu.
+const APTIS_TEST_PATHS = new Set([
+    '/bai_test',
+    '/test_speaking'
+]);
+// Trang làm bài dùng lại cho bài test khi URL có ?test=<id>.
+const APTIS_TEST_SECTION_PATHS = new Set([
+    '/reading_bode_set',
+    '/listening_bode_set',
+    '/writing_question'
+]);
+// Danh sách đợt TEST KHÓA ÔN — chỉ HV Ôn thi Aptis.
+const APTIS_ONTHI_ONLY_PATHS = new Set([
+    '/test_khoa_on'
+]);
 // VSTEP routes là module riêng; admin bypass, học viên cần course VSTEP.
 const VSTEP_ONLY_PATHS = new Set([
     '/vstep',
@@ -234,6 +250,8 @@ function enforceCourseRoute(user, { stale = false } = {}) {
         (path === '/reading_bode_set' || path === '/listening_bode_set') &&
         normalizeCourse(searchParams.get('from')) === 'lop_hoc';
     const isClassroomRoute = isClassroomOnlyPath || isClassroomSpeakingSession || isClassroomPracticeSet;
+    const isAptisTestRoute = APTIS_TEST_PATHS.has(path)
+        || (APTIS_TEST_SECTION_PATHS.has(path) && Boolean(String(searchParams.get('test') || '').trim()));
     const isVstepOnlyPath = VSTEP_ONLY_PATHS.has(path);
 
     if (path === '/' || path === '/index') {
@@ -280,9 +298,15 @@ function enforceCourseRoute(user, { stale = false } = {}) {
         return true;
     }
 
+    if (APTIS_ONTHI_ONLY_PATHS.has(path) && course !== 'aptis' && course !== 'lớp ôn thi') {
+        window.location.replace(course === 'lớp học' ? '/lop_hoc.html' : (course === 'vstep' ? '/vstep_bode.html' : '/home.html'));
+        return false;
+    }
+
     if (course === 'lớp học') {
         if (
             isClassroomRoute ||
+            isAptisTestRoute ||
             CLASSROOM_ALLOWED_EXTRA_PATHS.has(path) ||
             path === '/login' ||
             path === '/'

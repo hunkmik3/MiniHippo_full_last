@@ -1,0 +1,1044 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý bài test Aptis - Mini Hippo</title>
+    <link rel="icon" href="images/favicon.ico" type="image/x-icon">
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+
+    <!-- Modern UI CSS -->
+    <link rel="stylesheet" href="css/modern-ui.css">
+
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --bg-light: #f8fafc;
+            --border: #e2e8f0;
+            --text-primary: #0f172a;
+            --text-secondary: #64748b;
+            --accent: #7c3aed;
+            --accent-dark: #6d28d9;
+            --accent-soft: #f5f3ff;
+            --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        body {
+            background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Sidebar (giống admin_lop_hoc) ── */
+        .sidebar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 100vh;
+            width: 270px;
+            background: white;
+            border-right: 1px solid var(--border);
+            box-shadow: var(--shadow-lg);
+            z-index: 1000;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .sidebar-header {
+            padding: 1.5rem;
+            border-bottom: 1px solid var(--border);
+            background: linear-gradient(135deg, #7c3aed, #6d28d9);
+            color: white;
+        }
+
+        .sidebar-header h2 {
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .sidebar-header small {
+            display: block;
+            font-size: 0.72rem;
+            opacity: 0.8;
+            margin-top: 0.25rem;
+            font-weight: 400;
+        }
+
+        .sidebar-menu {
+            padding: 0.75rem 0;
+            flex: 1;
+        }
+
+        .menu-section { margin-bottom: 1.25rem; }
+
+        .menu-section-title {
+            padding: 0.5rem 1.5rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-secondary);
+            margin-bottom: 0.25rem;
+        }
+
+        .menu-item {
+            display: flex;
+            align-items: center;
+            padding: 0.65rem 1.5rem;
+            color: var(--text-primary);
+            text-decoration: none;
+            transition: all 0.2s ease;
+            border-left: 3px solid transparent;
+            cursor: pointer;
+            font-size: 0.875rem;
+        }
+
+        .menu-item:hover {
+            background: var(--bg-light);
+            border-left-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .menu-item.active {
+            background: var(--accent-soft);
+            border-left-color: var(--accent);
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        .menu-item i { width: 20px; margin-right: 0.75rem; text-align: center; }
+
+        .menu-item.menu-item-external { color: #0f766e; }
+        .menu-item.menu-item-external:hover { border-left-color: #14b8a6; color: #0f766e; }
+
+        .sidebar-section-note {
+            padding: 0.25rem 1.5rem 0.5rem;
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        .sidebar-footer {
+            padding: 0.75rem 1rem;
+            border-top: 1px solid var(--border);
+        }
+
+        /* ── Main ── */
+        .main-content {
+            margin-left: 270px;
+            min-height: 100vh;
+            transition: margin-left 0.3s ease;
+        }
+
+        .admin-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem 1.5rem 3rem;
+        }
+
+        .sidebar-toggle {
+            position: fixed;
+            top: 1rem;
+            left: 1rem;
+            z-index: 1001;
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 0.5rem;
+            padding: 0.5rem 0.75rem;
+            box-shadow: var(--shadow-md);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .sidebar-toggle i { font-size: 1.25rem; color: var(--text-primary); }
+
+        @media (max-width: 768px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.show { transform: translateX(0); }
+            .main-content { margin-left: 0; }
+            .sidebar-toggle { display: flex; }
+            .admin-container { padding: 1rem; padding-top: 4rem; }
+        }
+
+        /* ── Hero ── */
+        .upload-hero {
+            background: white;
+            border-radius: 1rem;
+            padding: 1.5rem 2rem;
+            margin-bottom: 1.5rem;
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-md);
+        }
+
+        .workspace-kicker {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--accent);
+            margin-bottom: 0.5rem;
+        }
+
+        .upload-hero h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .upload-hero p {
+            color: var(--text-secondary);
+            font-size: 0.875rem;
+            margin: 0;
+        }
+
+        .workspace-breadcrumb {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            font-size: 0.75rem;
+            color: #94a3b8;
+            margin-top: 0.4rem;
+        }
+
+        /* ── Sections ── */
+        .form-section {
+            background: white;
+            padding: 1.75rem;
+            border-radius: 1rem;
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-sm);
+            margin-bottom: 1.5rem;
+        }
+
+        .form-section h3 {
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .section-subtitle {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: -0.6rem;
+            margin-bottom: 1rem;
+        }
+
+        /* ── Table ── */
+        .data-table {
+            width: 100%;
+            font-size: 0.82rem;
+        }
+
+        .data-table thead th {
+            background: #f8fafc;
+            font-weight: 700;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-secondary);
+            padding: 0.75rem 0.6rem;
+            border-bottom: 2px solid var(--border);
+            white-space: nowrap;
+        }
+
+        .data-table tbody td {
+            padding: 0.65rem 0.6rem;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+
+        .data-table tbody tr:hover { background: #f8fafc; }
+
+        /* modern-ui cho h3.mb-0 / .col-md-3 chạy hiệu ứng fade mỗi lần render → editor
+           render lại (bật/tắt phần, thêm câu, thêm ảnh) sẽ nhấp nháy. Tắt trong trang này. */
+        .editor-root h3.mb-0,
+        .editor-root .col-md-3,
+        #tab-submissions h3.mb-0 { animation: none !important; }
+
+        .row-title { font-weight: 600; }
+        .nowrap { white-space: nowrap; }
+        .data-table td.title-cell { min-width: 220px; }
+        .data-table td.sections-cell { min-width: 230px; }
+        .sections-cell .badge-section { margin-bottom: 0.2rem; }
+        .row-sub { font-size: 0.74rem; color: var(--text-secondary); margin-top: 0.1rem; }
+
+        /* ── Badges ── */
+        .badge-soft {
+            display: inline-block;
+            padding: 0.2rem 0.5rem;
+            border-radius: 0.35rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .badge-b1 { background: #fef3c7; color: #92400e; }
+        .badge-b2 { background: #d1fae5; color: #065f46; }
+        .badge-open { background: #d1fae5; color: #065f46; }
+        .badge-upcoming { background: #e0f2fe; color: #075985; }
+        .badge-closed { background: #fee2e2; color: #991b1b; }
+        .badge-off { background: #e2e8f0; color: #334155; }
+        .badge-pending { background: #fef3c7; color: #92400e; }
+        .badge-graded { background: #d1fae5; color: #065f46; }
+        .badge-auto { background: #ede9fe; color: #5b21b6; }
+        .badge-section { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+        .badge-section.off { opacity: 0.45; text-decoration: line-through; }
+
+        .password-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+            background: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            border-radius: 0.4rem;
+            padding: 0.15rem 0.25rem 0.15rem 0.5rem;
+            font-size: 0.8rem;
+        }
+
+        /* ── Stats ── */
+        .stat-card {
+            background: white;
+            border-radius: 0.75rem;
+            padding: 1.1rem;
+            border: 1px solid var(--border);
+            text-align: center;
+        }
+
+        .stat-card .stat-number {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .stat-card .stat-label {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-top: 0.25rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2.5rem 1.5rem;
+            color: var(--text-secondary);
+        }
+
+        .empty-state i {
+            font-size: 2.2rem;
+            opacity: 0.4;
+            margin-bottom: 0.5rem;
+        }
+
+        /* ── Buttons ── */
+        .btn-purple { background: var(--accent); border-color: var(--accent); color: white; }
+        .btn-purple:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: white; }
+        .btn-outline-purple { border: 1px solid var(--accent) !important; color: var(--accent); background: white; }
+        .btn-outline-purple:hover { background: var(--accent); color: white; }
+        .text-purple { color: var(--accent) !important; }
+
+        /* Nút nhỏ trong bảng / editor: modern-ui đặt padding lớn cho mọi .btn */
+        .btn.btn-xs {
+            padding: 0.3rem 0.6rem;
+            font-size: 0.78rem;
+            border-radius: 0.45rem;
+        }
+
+        .btn.btn-xs .bi { margin-right: 0.25rem; }
+        .btn.btn-icon .bi { margin-right: 0; }
+        .btn.btn-xs:hover, .btn.btn-icon:hover { transform: none; }
+        .btn.btn-xs:hover .bi { transform: none; }
+
+        .input-group .btn {
+            padding: 0.35rem 0.7rem;
+            font-size: 0.8rem;
+            border-radius: 0.375rem;
+            box-shadow: none;
+        }
+
+        .input-group .btn:hover { transform: none; }
+        .input-group .btn .bi { margin-right: 0.2rem; }
+        .input-group .btn.btn-icon .bi { margin-right: 0; }
+        .input-group .btn-outline-secondary { border: 1px solid #ced4da !important; background: #fff; }
+        .input-group .btn-outline-secondary:hover { background: #f1f5f9; color: #0f172a; }
+        .password-pill .btn { box-shadow: none; }
+        .btn.btn-outline-danger.btn-xs, .btn.btn-outline-primary.btn-xs, .btn.btn-outline-secondary.btn-xs { background: #fff; }
+        .btn.btn-xs.btn-outline-secondary:hover { background: #f1f5f9; color: #0f172a; }
+        .btn.btn-xs.btn-outline-primary:hover { background: #eff6ff; color: #1d4ed8; }
+        .btn.btn-xs.btn-outline-danger:hover { background: #fef2f2; color: #b91c1c; }
+
+        .actions-cell { white-space: nowrap; }
+        .actions-cell .btn + .btn { margin-left: 0.25rem; }
+
+        /* ── Editor ── */
+        .editor-kind-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.3rem 0.7rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            background: var(--accent-soft);
+            color: var(--accent);
+        }
+
+        .editor-kind-badge.onthi { background: #dbeafe; color: #1d4ed8; }
+
+        .field-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #475569;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            margin-bottom: 0.25rem;
+        }
+
+        .field-help {
+            font-size: 0.72rem;
+            color: #64748b;
+            margin-top: 0.2rem;
+        }
+
+        .editor-root input.form-control,
+        .editor-root select.form-select,
+        .editor-root textarea.form-control {
+            font-size: 0.85rem;
+        }
+
+        .editor-root input::placeholder,
+        .editor-root textarea::placeholder {
+            color: #a3adbd;
+            font-style: italic;
+        }
+
+        .skill-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .skill-header h3 { margin: 0; }
+
+        .skill-body.is-off { opacity: 0.45; pointer-events: none; }
+
+        .skill-switch .form-check-input { width: 2.6em; height: 1.35em; cursor: pointer; }
+        .skill-switch .form-check-label { font-size: 0.82rem; font-weight: 600; padding-left: 0.35rem; cursor: pointer; }
+
+        .part-card {
+            border: 1px solid var(--border);
+            border-radius: 0.85rem;
+            background: #fcfcff;
+            padding: 1.1rem 1.2rem;
+            margin-bottom: 1rem;
+        }
+
+        .part-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.85rem;
+        }
+
+        .part-number {
+            width: 34px;
+            height: 34px;
+            border-radius: 0.5rem;
+            background: #ede9fe;
+            color: #6d28d9;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.85rem;
+            flex-shrink: 0;
+        }
+
+        .part-time-chip {
+            font-size: 0.74rem;
+            background: #f1f5f9;
+            border-radius: 999px;
+            padding: 0.2rem 0.6rem;
+            color: #334155;
+        }
+
+        .question-row {
+            border: 1px solid #e9eef5;
+            background: white;
+            border-radius: 0.65rem;
+            padding: 0.75rem 0.85rem;
+            margin-bottom: 0.6rem;
+        }
+
+        .question-row .q-index {
+            font-weight: 700;
+            font-size: 0.78rem;
+            color: var(--accent);
+        }
+
+        .image-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .image-thumb {
+            position: relative;
+            width: 132px;
+            height: 92px;
+            border-radius: 0.5rem;
+            border: 1px solid var(--border);
+            background: #f8fafc;
+            overflow: hidden;
+        }
+
+        .image-thumb img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .image-thumb .thumb-remove {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: none;
+            background: rgba(15, 23, 42, 0.7);
+            color: white;
+            font-size: 0.8rem;
+            line-height: 24px;
+            text-align: center;
+            padding: 0;
+        }
+
+        .image-thumb .thumb-index {
+            position: absolute;
+            left: 4px;
+            bottom: 4px;
+            background: rgba(15, 23, 42, 0.65);
+            color: white;
+            font-size: 0.65rem;
+            border-radius: 0.3rem;
+            padding: 0 0.3rem;
+        }
+
+        .media-preview audio { width: 100%; max-width: 420px; height: 36px; margin-top: 0.35rem; }
+        .media-status { font-size: 0.74rem; min-height: 1em; }
+
+        .time-summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        .time-summary .chip {
+            font-size: 0.78rem;
+            border-radius: 999px;
+            padding: 0.25rem 0.7rem;
+            background: #f1f5f9;
+            color: #334155;
+        }
+
+        .time-summary .chip.ok { background: #d1fae5; color: #065f46; }
+        .time-summary .chip.warn { background: #fef3c7; color: #92400e; }
+
+        .editor-savebar {
+            position: sticky;
+            bottom: 0;
+            z-index: 20;
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(6px);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+            padding: 0.85rem 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .editor-savebar .btn { padding: 0.55rem 1.1rem; }
+
+        /* ── Submissions ── */
+        .filter-bar {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        .filter-bar .form-select,
+        .filter-bar .form-control {
+            font-size: 0.82rem;
+            border-radius: 0.5rem;
+        }
+
+        .section-count-chip {
+            border: 1px solid var(--border);
+            border-radius: 0.6rem;
+            background: #f8fafc;
+            padding: 0.5rem 0.8rem;
+            font-size: 0.8rem;
+        }
+
+        .section-count-chip strong { font-size: 1rem; }
+
+        .detail-meta {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 0.6rem;
+            margin-bottom: 1rem;
+        }
+
+        .detail-chip {
+            border: 1px solid var(--border);
+            border-radius: 0.6rem;
+            background: #f8fafc;
+            padding: 0.5rem 0.7rem;
+            font-size: 0.84rem;
+        }
+
+        .detail-chip .label {
+            display: block;
+            font-size: 0.68rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-secondary);
+            font-weight: 700;
+            margin-bottom: 0.15rem;
+        }
+
+        .detail-card {
+            border: 1px solid var(--border);
+            border-radius: 0.75rem;
+            background: #fff;
+            padding: 0.85rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .detail-card .prompt {
+            font-weight: 600;
+            margin-bottom: 0.35rem;
+            font-size: 0.85rem;
+        }
+
+        .detail-card .answer {
+            white-space: pre-wrap;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.5rem;
+            padding: 0.6rem 0.7rem;
+            font-size: 0.86rem;
+            line-height: 1.55;
+        }
+
+        .detail-section-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            margin: 0.4rem 0 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+
+        .grade-panel {
+            border: 1px solid var(--border);
+            border-radius: 0.75rem;
+            padding: 1rem;
+            background: #fcfcff;
+            position: sticky;
+            top: 0;
+        }
+
+        .grade-panel .form-label { font-size: 0.78rem; font-weight: 600; margin-bottom: 0.2rem; }
+
+        .modal .btn { padding: 0.5rem 1rem; }
+        .modal .btn.btn-xs { padding: 0.3rem 0.6rem; }
+    </style>
+</head>
+
+<body>
+    <!-- Sidebar Toggle (Mobile) -->
+    <button class="sidebar-toggle" id="sidebarToggle" type="button" onclick="toggleSidebar()">
+        <i class="bi bi-list"></i>
+    </button>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h2>
+                <i class="bi bi-ui-checks"></i>
+                Bài test Aptis
+            </h2>
+            <small>TEST CUỐI KHÓA &amp; TEST KHÓA ÔN</small>
+        </div>
+
+        <nav class="sidebar-menu">
+            <div class="menu-section">
+                <div class="menu-section-title">Bài test</div>
+                <a href="#" class="menu-item active" data-tab="tab-list">
+                    <i class="bi bi-list-check"></i>
+                    Danh sách bài test
+                </a>
+                <a href="#" class="menu-item" data-tab="tab-editor">
+                    <i class="bi bi-pencil-square"></i>
+                    Soạn bài test
+                </a>
+                <a href="#" class="menu-item" data-tab="tab-submissions">
+                    <i class="bi bi-inboxes"></i>
+                    Bài nộp &amp; chấm điểm
+                </a>
+            </div>
+
+            <div class="menu-section">
+                <div class="menu-section-title">Tạo nhanh</div>
+                <a href="#" class="menu-item" data-action="create-final">
+                    <i class="bi bi-mortarboard"></i>
+                    TEST CUỐI KHÓA mới
+                </a>
+                <a href="#" class="menu-item" data-action="create-onthi">
+                    <i class="bi bi-calendar-plus"></i>
+                    Đợt TEST KHÓA ÔN mới
+                </a>
+            </div>
+
+            <div class="menu-section">
+                <div class="menu-section-title">Liên kết</div>
+                <a href="admin_lop_hoc.html" class="menu-item menu-item-external">
+                    <i class="bi bi-mortarboard-fill"></i>
+                    Lớp Học Module
+                    <i class="bi bi-box-arrow-up-right ms-auto" style="font-size: 0.7rem; opacity: 0.5;"></i>
+                </a>
+                <div class="sidebar-section-note">
+                    TEST CUỐI KHÓA hiện ở cuối lưới buổi học (Lớp học, theo band). TEST KHÓA ÔN hiện ở mục "TEST KHÓA ÔN" của học viên Ôn thi.
+                </div>
+            </div>
+        </nav>
+
+        <div class="sidebar-footer">
+            <a href="admin_upload.html" class="menu-item">
+                <i class="bi bi-arrow-left"></i>
+                Về Admin Workspace
+            </a>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content" id="admin-main" style="visibility: hidden;">
+        <div class="admin-container">
+
+            <!-- Hero Header -->
+            <div class="upload-hero">
+                <div class="workspace-kicker">
+                    <i class="bi bi-ui-checks"></i>
+                    Bài test Aptis
+                </div>
+                <div class="d-flex flex-column flex-xl-row justify-content-between align-items-start gap-3">
+                    <div>
+                        <h1 id="workspace-title">Quản lý bài test Aptis</h1>
+                        <p id="workspace-description">Tạo, sửa, mở/đóng TEST CUỐI KHÓA (Lớp học) và các đợt TEST KHÓA ÔN (Ôn thi).</p>
+                        <div class="workspace-breadcrumb" id="workspace-breadcrumb">
+                            <i class="bi bi-dot"></i>
+                            <span>Bài test / Danh sách</span>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap flex-shrink-0">
+                        <button class="btn btn-purple btn-sm" type="button" data-action="create-final">
+                            <i class="bi bi-plus-circle"></i>Tạo TEST CUỐI KHÓA
+                        </button>
+                        <button class="btn btn-outline-purple btn-sm" type="button" data-action="create-onthi">
+                            <i class="bi bi-calendar-plus"></i>Tạo đợt TEST KHÓA ÔN
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ TAB: DANH SÁCH ═══════════ -->
+            <div id="tab-list" class="tab-panel">
+                <div class="row g-3 mb-4" id="test-stats">
+                    <div class="col-6 col-lg-3">
+                        <div class="stat-card">
+                            <div class="stat-number" id="stat-final">–</div>
+                            <div class="stat-label">TEST CUỐI KHÓA</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="stat-card">
+                            <div class="stat-number" id="stat-onthi" style="color:#1d4ed8;">–</div>
+                            <div class="stat-label">Đợt TEST KHÓA ÔN</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="stat-card">
+                            <div class="stat-number" id="stat-open" style="color:#059669;">–</div>
+                            <div class="stat-label">Đang mở cho học viên</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <div class="stat-card">
+                            <div class="stat-number" id="stat-pending" style="color:#b45309;">–</div>
+                            <div class="stat-label">Bài nộp chờ chấm</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <h3 class="mb-0"><i class="bi bi-mortarboard text-purple"></i> TEST CUỐI KHÓA (Lớp học)</h3>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-outline-secondary btn-xs" type="button" data-action="reload-tests">
+                                <i class="bi bi-arrow-clockwise"></i>Tải lại
+                            </button>
+                            <button class="btn btn-purple btn-xs" type="button" data-action="create-final">
+                                <i class="bi bi-plus-circle"></i>Tạo TEST CUỐI KHÓA
+                            </button>
+                        </div>
+                    </div>
+                    <p class="section-subtitle mt-0">Mỗi band (B1/B2) thường có một bài. Học viên Lớp học thấy thẻ "TEST CUỐI KHÓA" sau buổi cuối của band mình.</p>
+                    <div id="final-warning"></div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Tiêu đề</th>
+                                    <th>Band</th>
+                                    <th>Lịch mở</th>
+                                    <th>Trạng thái</th>
+                                    <th>Mật khẩu</th>
+                                    <th>Các phần</th>
+                                    <th>Bài nộp</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="final-tests-body">
+                                <tr><td colspan="8" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Đang tải...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <h3 class="mb-0"><i class="bi bi-calendar-event" style="color:#1d4ed8;"></i> TEST KHÓA ÔN (Ôn thi)</h3>
+                        <button class="btn btn-outline-purple btn-xs" type="button" data-action="create-onthi">
+                            <i class="bi bi-calendar-plus"></i>Tạo đợt TEST KHÓA ÔN
+                        </button>
+                    </div>
+                    <p class="section-subtitle mt-0">Các đợt test theo lịch cố định do admin cài đặt (sắp theo giờ mở). Học viên Ôn thi thấy ở mục "TEST KHÓA ÔN".</p>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Tiêu đề</th>
+                                    <th>Lịch mở → đóng</th>
+                                    <th>Trạng thái</th>
+                                    <th>Mật khẩu</th>
+                                    <th>Các phần</th>
+                                    <th>Bài nộp</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="onthi-tests-body">
+                                <tr><td colspan="7" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>Đang tải...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ TAB: SOẠN BÀI TEST ═══════════ -->
+            <div id="tab-editor" class="tab-panel" style="display:none;">
+                <div id="editor-root" class="editor-root">
+                    <div class="form-section">
+                        <div class="empty-state">
+                            <i class="bi bi-pencil-square d-block"></i>
+                            <p class="mb-3">Chưa mở bài test nào. Chọn "Sửa" ở danh sách hoặc tạo bài mới.</p>
+                            <div class="d-flex gap-2 justify-content-center flex-wrap">
+                                <button class="btn btn-purple btn-sm" type="button" data-action="create-final"><i class="bi bi-plus-circle"></i>Tạo TEST CUỐI KHÓA</button>
+                                <button class="btn btn-outline-purple btn-sm" type="button" data-action="create-onthi"><i class="bi bi-calendar-plus"></i>Tạo đợt TEST KHÓA ÔN</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ TAB: BÀI NỘP ═══════════ -->
+            <div id="tab-submissions" class="tab-panel" style="display:none;">
+                <div class="form-section">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <h3 class="mb-0"><i class="bi bi-inboxes text-purple"></i> Bài nộp theo bài test</h3>
+                        <button class="btn btn-outline-secondary btn-xs" type="button" data-action="reload-submissions">
+                            <i class="bi bi-arrow-clockwise"></i>Tải lại
+                        </button>
+                    </div>
+                    <div class="filter-bar">
+                        <select class="form-select" id="sub-test-select" style="max-width: 360px;">
+                            <option value="">-- Chọn bài test --</option>
+                        </select>
+                        <select class="form-select" id="sub-section-select" style="max-width: 170px;">
+                            <option value="">Tất cả phần</option>
+                            <option value="listening">Listening</option>
+                            <option value="reading">Reading</option>
+                            <option value="speaking">Speaking</option>
+                            <option value="writing">Writing</option>
+                        </select>
+                        <select class="form-select" id="sub-status-select" style="max-width: 170px;">
+                            <option value="">Mọi trạng thái</option>
+                            <option value="pending">Chờ chấm</option>
+                            <option value="graded">Đã chấm</option>
+                            <option value="auto">Tự chấm (L/R)</option>
+                        </select>
+                        <input type="search" class="form-control" id="sub-search-input" placeholder="Tìm tên, mã HV, email..." style="max-width: 260px;">
+                    </div>
+                    <div id="sub-summary" class="d-flex flex-wrap gap-2 mb-3"></div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Học viên</th>
+                                    <th>Mã</th>
+                                    <th>Phần</th>
+                                    <th>Điểm</th>
+                                    <th>Band / Nhận xét</th>
+                                    <th>Thời gian nộp</th>
+                                    <th>Trạng thái chấm</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sub-table-body">
+                                <tr><td colspan="8" class="text-center text-muted py-4">Chọn một bài test để xem bài nộp.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Modal: chi tiết + chấm bài nộp -->
+    <div class="modal fade" id="submissionModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="submissionModalTitle">Chi tiết bài nộp</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="submission-meta" class="detail-meta"></div>
+                    <div class="row g-3">
+                        <div class="col-12 col-lg-8">
+                            <div id="submission-content">
+                                <div class="text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Đang tải chi tiết...</div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-4">
+                            <div class="grade-panel">
+                                <h6 class="mb-3"><i class="bi bi-award me-1 text-purple"></i>Chấm điểm (giáo viên)</h6>
+                                <div class="mb-2">
+                                    <label class="form-label" for="grade-band">Band</label>
+                                    <input class="form-control form-control-sm" id="grade-band" list="grade-band-options" placeholder="A1, A2, B1, B2, C...">
+                                    <datalist id="grade-band-options">
+                                        <option value="A0"></option>
+                                        <option value="A1"></option>
+                                        <option value="A2"></option>
+                                        <option value="B1"></option>
+                                        <option value="B2"></option>
+                                        <option value="C"></option>
+                                    </datalist>
+                                </div>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label" for="grade-score">Điểm</label>
+                                        <input type="number" class="form-control form-control-sm" id="grade-score" step="0.5" min="0">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label" for="grade-max">Tổng điểm</label>
+                                        <input type="number" class="form-control form-control-sm" id="grade-max" step="0.5" min="0">
+                                    </div>
+                                </div>
+                                <div class="mt-2">
+                                    <label class="form-label" for="grade-note">Nhận xét</label>
+                                    <textarea class="form-control form-control-sm" id="grade-note" rows="5" placeholder="Nhận xét cho học viên..."></textarea>
+                                </div>
+                                <div class="small text-muted mt-2" id="grade-status"></div>
+                                <button class="btn btn-purple w-100 mt-3" type="button" id="grade-save-btn">
+                                    <i class="bi bi-save"></i>Lưu chấm điểm
+                                </button>
+                                <hr>
+                                <button class="btn btn-outline-danger w-100 btn-xs" type="button" id="submission-delete-btn" style="border:1px solid #dc3545;">
+                                    <i class="bi bi-trash"></i>Xoá bài nộp (cho làm lại)
+                                </button>
+                                <div class="field-help mt-1">Xoá bài nộp phần này để học viên có thể làm lại (trong thời gian bài test còn mở).</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Authentication -->
+    <script src="js/auth.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async function () {
+            const main = document.getElementById('admin-main');
+            if (main) main.style.visibility = 'hidden';
+            const ok = await requireAdmin();
+            if (ok && main) {
+                main.style.visibility = 'visible';
+                initAptisTestsAdmin();
+            }
+        });
+    </script>
+
+    <!-- Module JS -->
+    <script src="js/admin_aptis_tests.js"></script>
+</body>
+
+</html>

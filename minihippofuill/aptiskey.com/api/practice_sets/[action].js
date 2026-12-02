@@ -7,6 +7,8 @@ import update from '../../server/api/practice_sets/update.js';
 // Serverless Function (Hobby plan giới hạn 12).
 import demoSet from '../../server/api/demo/set.js';
 import demoSets from '../../server/api/demo/sets.js';
+// Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN) — docs/APTIS_TEST_SPEC.md.
+import { testAdmin, testList, testUnlock } from '../../server/api/practice_sets/tests.js';
 
 const handlers = {
   create,
@@ -15,7 +17,10 @@ const handlers = {
   list,
   update,
   'demo-set': demoSet,
-  'demo-sets': demoSets
+  'demo-sets': demoSets,
+  'test-list': testList,
+  'test-unlock': testUnlock,
+  'test-admin': testAdmin
 };
 
 export default async function handler(req, res) {

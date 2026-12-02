@@ -4462,8 +4462,38 @@ function playSpeakingIntroAudio(page) {
    RENDER – SPEAKING AUDIO QUESTION (audio + textarea + timer)
    ═══════════════════════════════════════════════════════ */
 
+// Ảnh cho trang câu hỏi Speaking (Part 2/3): ảnh riêng của câu, không có thì lấy ảnh
+// của trang giới thiệu cùng part ngay trước đó — học viên nhìn ảnh khi trả lời cả 3 câu
+// (feedback WEB.docx 2/12: "hình ảnh được xuất hiện ở cả 3 câu hỏi").
+function speakingQuestionImages(page) {
+  const own = filterValidMediaUrls(page?.data?.images);
+  if (own.length) return own;
+  const index = pages.indexOf(page);
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const prev = pages[i];
+    if (!prev || !String(prev.type || '').startsWith('speaking')) break;
+    if (prev.type === 'speaking-intro') {
+      const samePart = !page.partLabel || !prev.partLabel || prev.partLabel === page.partLabel
+        || prev.data?.partLabel === page.partLabel;
+      return samePart ? filterValidMediaUrls(prev.data?.images) : [];
+    }
+  }
+  return [];
+}
+
+function speakingImagesHtml(images) {
+  if (!images.length) return '';
+  const isSingle = images.length === 1;
+  const colClass = isSingle ? 'col-12 d-flex justify-content-center' : 'col-12 col-md-6 d-flex justify-content-center';
+  const imgStyle = isSingle ? 'max-width:520px; width:100%; height:auto;' : 'width:100%; height:auto;';
+  return `<div class="row g-3 mb-3">${images.map(src =>
+    `<div class="${colClass}"><img class="page-image" src="${src}" alt="Speaking visual" style="${imgStyle}" onerror="this.closest('div')?.style.setProperty('display','none','important');"></div>`
+  ).join('')}</div>`;
+}
+
 function renderSpeakingAudioQ(page) {
   const d = page.data;
+  const questionImagesHtml = speakingImagesHtml(speakingQuestionImages(page));
   const audioId = 'sp-q-audio-' + page.idx;
   const recordingKey = getSpeakingRecordingKey(page);
   const answerId = speakingRecordingElementId('answer', recordingKey);
@@ -4483,6 +4513,7 @@ function renderSpeakingAudioQ(page) {
           </div>
           <h4 class="mb-2">${esc(page.partLabel)} – Câu hỏi</h4>
           <p class="text-muted mb-3">Lắng nghe audio câu hỏi và trả lời.</p>
+          ${questionImagesHtml}
 
           <div class="audio-panel mb-3">
             <div class="d-flex justify-content-between align-items-center mb-2">

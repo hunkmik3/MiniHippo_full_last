@@ -68,6 +68,11 @@
         if (kind === 'key_listening' || kind === 'key_reading' || kind === 'homework' || kind === 'vstep_exam') {
             return '—';
         }
+        // Bài test Aptis: band chỉ hiện khi giáo viên đã chấm.
+        if (kind === 'aptis_test') {
+            const rawBand = typeof metadata.band === 'string' ? metadata.band.trim() : '';
+            return metadata.admin_graded_at && rawBand && rawBand !== 'Pending' ? rawBand : '—';
+        }
         const practiceType = String(result?.practice_type || '').toLowerCase();
         if (practiceType === 'writing') {
             if (!metadata.admin_graded_at) return 'Pending';
@@ -89,6 +94,10 @@
 
     function resolveDisplayScore(result, metadata = {}) {
         const practiceType = String(result?.practice_type || '').toLowerCase();
+        // Bài test Aptis: giáo viên thông báo kết quả → ẩn điểm tới khi chấm xong.
+        if (String(metadata?.submission_kind || '').toLowerCase() === 'aptis_test' && !metadata.admin_graded_at) {
+            return 'Chờ chấm';
+        }
         if (practiceType === 'writing' && !metadata.admin_graded_at) {
             return 'Pending';
         }
@@ -108,6 +117,12 @@
             return skillLabel ? `BTVN · ${skillLabel}` : 'BTVN';
         }
         if (kind === 'vstep_exam') return 'VSTEP';
+        if (kind === 'aptis_test') {
+            const skill = String(result?.metadata?.test_section || result?.practice_type || '').toLowerCase();
+            const skillLabel = { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking' }[skill] || '';
+            const title = result?.metadata?.test_title || 'Bài test';
+            return skillLabel ? `${title} · ${skillLabel}` : title;
+        }
         const practiceType = result?.practice_type;
         return practiceType
             ? practiceType.charAt(0).toUpperCase() + practiceType.slice(1)
@@ -375,7 +390,7 @@
             const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
             const score = resolveDisplayScore(item, metadata);
             const band = resolveDisplayBand(item, metadata);
-            const isHomework = String(metadata.submission_kind || '').toLowerCase() === 'homework';
+            const isHomework = ['homework', 'aptis_test'].includes(String(metadata.submission_kind || '').toLowerCase());
             const aiUsage = item.practice_type === 'writing' && !isHomework ? getAiUsageInfo(metadata) : null;
             const aiUsageText = aiUsage
                 ? (aiUsage.probability !== null ? `${aiUsage.label} (${aiUsage.probability}%)` : aiUsage.label)
@@ -419,7 +434,7 @@
         const query = new URLSearchParams({ limit: '150' });
         // Key Listening/Reading lưu practice_type là listening/reading nhưng có
         // submission_kind riêng -> lọc qua submissionKind thay vì type.
-        if (selectedType.startsWith('key_') || selectedType === 'homework') {
+        if (selectedType.startsWith('key_') || selectedType === 'homework' || selectedType === 'aptis_test') {
             query.set('submissionKind', selectedType);
         } else if (selectedType) {
             query.set('type', selectedType);
@@ -691,7 +706,7 @@
         const band = resolveDisplayBand(result, metadata);
         // Lớp Học (BTVN) đã gỡ AI chấm bài → không hiện AI sửa lỗi / AI usage
         // (kể cả bài nộp cũ đã có dữ liệu AI); chỉ hiện nhận xét của giáo viên.
-        const isHomework = String(metadata.submission_kind || '').toLowerCase() === 'homework';
+        const isHomework = ['homework', 'aptis_test'].includes(String(metadata.submission_kind || '').toLowerCase());
         const aiUsage = result.practice_type === 'writing' && !isHomework ? getAiUsageInfo(metadata) : null;
         const aiUsageText = aiUsage
             ? (aiUsage.probability !== null ? `${aiUsage.label} (${aiUsage.probability}%)` : aiUsage.label)

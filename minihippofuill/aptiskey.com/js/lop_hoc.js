@@ -434,6 +434,55 @@ function renderSessionCard(band, number) {
   `;
 }
 
+// ── TEST CUỐI KHÓA (docs/APTIS_TEST_SPEC.md): thẻ đặc biệt sau buổi cuối của band ──
+async function loadFinalTests() {
+  lopHocRuntime.finalTestByBand = {};
+  try {
+    const token = typeof getAuthToken === 'function' ? getAuthToken() : '';
+    let headers = token ? { Authorization: `Bearer ${token}` } : {};
+    if (typeof buildDeviceHeaders === 'function') headers = buildDeviceHeaders(headers);
+    const response = await fetch('/api/practice_sets/test-list?kind=final', { headers });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    (data.tests || []).forEach((test) => {
+      const band = normalizeBand(test.band);
+      if (!band || test.enabled === false) return;
+      // Nhiều bài cùng band: ưu tiên bài đang mở, rồi bài sắp mở.
+      const rank = { open: 0, upcoming: 1, closed: 2 };
+      const current = lopHocRuntime.finalTestByBand[band];
+      if (!current || (rank[test.status] ?? 3) < (rank[current.status] ?? 3)) {
+        lopHocRuntime.finalTestByBand[band] = test;
+      }
+    });
+  } catch (error) {
+    console.warn('Không tải được TEST CUỐI KHÓA:', error?.message || error);
+  }
+}
+
+function renderFinalTestCard(band, test) {
+  const bandClass = band === 'B1' ? 'band-b1-card' : 'band-b2-card';
+  const viTime = (iso) => {
+    const t = Date.parse(iso || '');
+    return Number.isFinite(t) ? new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
+  };
+  const statusText = test.status === 'upcoming'
+    ? `Mở lúc ${viTime(test.opens_at)}`
+    : test.status === 'closed'
+      ? 'Đã đóng'
+      : (test.closes_at ? `Đóng lúc ${viTime(test.closes_at)}` : 'Đang mở · cần mật khẩu');
+  const locked = test.status !== 'open';
+  return `
+    <div class="session-card final-test-card ${bandClass}${locked ? ' locked' : ''}" role="button" tabindex="0"
+         onclick="window.location.href='bai_test.html?id=${encodeURIComponent(test.id)}'">
+      <div class="session-lock"><i class="bi bi-lock-fill"></i></div>
+      <div class="session-number"><i class="bi bi-award-fill"></i></div>
+      <div class="session-title">${escapeHtml(test.title || 'TEST CUỐI KHÓA')}</div>
+      <div class="session-desc"><i class="bi bi-mortarboard" style="font-size: 0.7rem;"></i> ${band}</div>
+      <div class="session-desc" style="font-size:0.72rem;color:${test.status === 'open' ? '#15803d' : '#64748b'};">${escapeHtml(statusText)}</div>
+    </div>
+  `;
+}
+
 function renderBandSessions(band) {
   const grid = document.getElementById(`${band.toLowerCase()}-session-grid`);
   if (!grid) return;
@@ -465,6 +514,8 @@ function renderBandSessions(band) {
   for (let i = 1; i <= config.sessions; i += 1) {
     cards.push(renderSessionCard(band, i));
   }
+  const finalTest = (lopHocRuntime.finalTestByBand || {})[band];
+  if (finalTest) cards.push(renderFinalTestCard(band, finalTest));
   grid.innerHTML = cards.join('');
 }
 
@@ -631,7 +682,7 @@ async function initStudentView() {
     return;
   }
 
-  await loadHomeworkClasses();
+  await Promise.all([loadHomeworkClasses(), loadFinalTests()]);
   await loadSessionKeyMap();
   applyBandVisibility();
 

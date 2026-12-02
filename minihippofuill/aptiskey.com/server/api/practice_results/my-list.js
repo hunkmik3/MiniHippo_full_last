@@ -1,6 +1,19 @@
 import { verifyUserRequest } from '../_utils/auth.js';
 import { selectFrom } from '../_utils/supabase.js';
 
+// Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN): giáo viên công bố kết quả.
+// - Không bao giờ trả đáp án đúng (key_review) cho học viên: cùng một bài test
+//   cuối khoá được dùng lại cho nhiều lớp/khoá sau.
+// - Chưa chấm → ẩn luôn điểm tự tính.
+function redactUngradedAptisTest(row) {
+  const metadata = row?.metadata;
+  if (!metadata || typeof metadata !== 'object') return row;
+  if (String(metadata.submission_kind || '').toLowerCase() !== 'aptis_test') return row;
+  const { key_review: _keyReview, test_token: _token, ...safeMetadata } = metadata;
+  if (metadata.admin_graded_at) return { ...row, metadata: safeMetadata };
+  return { ...row, total_score: null, part_scores: null, metadata: safeMetadata };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -35,7 +48,7 @@ export default async function handler(req, res) {
       limit: parsedLimit
     });
 
-    return res.status(200).json({ results });
+    return res.status(200).json({ results: (results || []).map(redactUngradedAptisTest) });
   } catch (error) {
     console.error('practice_results my-list error:', error);
     return res.status(error.status || 500).json({
