@@ -444,7 +444,12 @@ async function loadFinalTests() {
     const response = await fetch('/api/practice_sets/test-list?kind=final', { headers });
     if (!response.ok) return;
     const data = await response.json().catch(() => ({}));
-    (data.tests || []).forEach((test) => {
+    let tests = Array.isArray(data.tests) ? data.tests : [];
+    // Lớp đã có bài riêng (gắn theo lớp) → chỉ hiện bài riêng, bỏ bài chung cả band.
+    if (!isAdminUser(lopHocRuntime.user) && tests.some((t) => t.for_class)) {
+      tests = tests.filter((t) => t.for_class);
+    }
+    tests.forEach((test) => {
       const band = normalizeBand(test.band);
       if (!band || test.enabled === false) return;
       // Nhiều bài cùng band: ưu tiên bài đang mở, rồi bài sắp mở.

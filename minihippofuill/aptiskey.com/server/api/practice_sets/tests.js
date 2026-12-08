@@ -23,6 +23,14 @@ function toTime(value) {
   return Number.isFinite(t) ? t : null;
 }
 
+// TEST CUỐI KHÓA gắn với các lớp cụ thể (data.class_ids). Rỗng = bài cũ, áp dụng cho
+// mọi lớp cùng band (giữ cho bài tạo trước khi có chọn lớp).
+export function classIdsOf(data) {
+  return Array.isArray(data?.class_ids)
+    ? [...new Set(data.class_ids.map((id) => String(id || '').trim()).filter((id) => UUID_RE.test(id)))]
+    : [];
+}
+
 export function isAptisTest(set) {
   return String(set?.data?.__practice_type || '').toLowerCase() === APTIS_TEST_TYPE;
 }
@@ -72,6 +80,8 @@ export function testSummary(set, now = Date.now()) {
     closes_at: data.closes_at || null,
     note: data.note || '',
     status: testStatus(data, now),
+    // true = bài riêng của lớp học viên (trang Lớp học ưu tiên bài này hơn bài chung cả band).
+    for_class: data.test_kind === 'final' && classIdsOf(data).length > 0,
     updated_at: set.updated_at || null,
     sections: {
       listening: { enabled: Boolean(sections.listening?.enabled && sections.listening?.set_id), minutes: Number(sections.listening?.minutes) || 0 },
@@ -113,6 +123,11 @@ async function audienceProblem(set, user, bandCache) {
   if (data.enabled === false) return 'Bài test chưa được mở cho học viên.';
   if (data.test_kind === 'final') {
     if (!isClassroomUser(user)) return 'Bài test này dành cho học viên Lớp học.';
+    const classIds = classIdsOf(data);
+    if (classIds.length) {
+      // Bài riêng theo lớp: đúng lớp là đủ (lớp đã mang band).
+      return classIds.includes(String(user.assignedClassId || '')) ? '' : 'Bài test này không dành cho lớp của bạn.';
+    }
     const band = bandCache.value ?? (bandCache.value = await userBand(user));
     if (data.band && band && String(data.band).toUpperCase() !== band) return `Bài test này dành cho band ${data.band}.`;
     if (data.band && !band) return 'Tài khoản chưa có band — liên hệ admin.';
@@ -198,8 +213,23 @@ export async function testAdmin(req, res) {
   if (!auth.success) return res.status(auth.status || 401).json({ error: auth.error || 'Unauthorized' });
   try {
     const now = Date.now();
-    const tests = (await loadTests()).map((set) => ({ ...set, summary: testSummary(set, now) }));
-    return res.status(200).json({ tests });
+    const [rows, classRows] = await Promise.all([
+      loadTests(),
+      // Danh sách lớp gọn (id, tên, band) để chọn lớp cho TEST CUỐI KHÓA và lọc bài nộp theo lớp.
+      selectFrom('practice_sets', {
+        columns: 'id,title,created_at,band:data->>band',
+        filters: [{ column: 'data->>__practice_type', value: 'homework_class' }],
+        order: { column: 'created_at', asc: false }
+      })
+    ]);
+    const tests = rows.map((set) => ({ ...set, summary: testSummary(set, now) }));
+    const classes = (Array.isArray(classRows) ? classRows : []).map((c) => ({
+      id: c.id,
+      title: c.title || '',
+      band: String(c.band || '').toUpperCase() || null,
+      created_at: c.created_at || null
+    }));
+    return res.status(200).json({ tests, classes });
   } catch (error) {
     console.error('aptis test-admin error:', error);
     return res.status(error.status || 500).json({ error: error.message || 'Không tải được bài test' });

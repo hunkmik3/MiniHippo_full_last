@@ -54,6 +54,8 @@
         activeTab: 'tab-list',
         tests: [],
         testsLoaded: false,
+        classes: [],            // lớp Lớp học (homework_class) — { id, title, band }
+        classMap: new Map(),
         keySets: { key_listening: null, key_reading: null },
         writingLessons: null,
         optionsPromise: null,
@@ -65,7 +67,7 @@
         editor: null,           // { id, kind, title, data, dirty }
         uploading: 0,
         saving: false,
-        subs: { testId: '', section: '', status: '', search: '' },
+        subs: { testId: '', classId: '', section: '', status: '', search: '' },
         detail: null,           // bản đầy đủ đang mở trong modal
         detailSeq: 0
     };
@@ -310,11 +312,26 @@
     }
 
     // Dữ liệu bài test → bản sao để soạn (giữ nguyên các key lạ).
+    // TEST CUỐI KHÓA gắn với các lớp (data.class_ids). Rỗng = bài cũ áp dụng cho mọi lớp cùng band.
+    function classIdsOf(data) {
+        return Array.isArray(data?.class_ids)
+            ? [...new Set(data.class_ids.map((id) => String(id || '').trim()).filter((id) => UUID_RE.test(id)))]
+            : [];
+    }
+
+    function classTitle(id) {
+        if (!id) return '';
+        const cls = state.classMap.get(id);
+        return cls ? (cls.title || `Lớp ${String(id).slice(0, 8)}…`) : `Lớp đã xoá (${String(id).slice(0, 8)}…)`;
+    }
+
     function normalizeTestData(raw, kind) {
         const data = isObj(raw) ? deepClone(raw) : {};
         data.__practice_type = TEST_TYPE;
         data.test_kind = kind;
         data.band = kind === 'final' ? String(data.band || '').toUpperCase() : null;
+        if (kind === 'final') data.class_ids = classIdsOf(data);
+        else delete data.class_ids;
         data.enabled = data.enabled !== false;
         data.access_password = String(data.access_password || '');
         data.opens_at = data.opens_at || null;
@@ -366,11 +383,10 @@
         return test?.data?.test_kind === 'final' ? 'final' : 'onthi';
     }
 
+    // Bài mới: mặc định band có nhiều lớp nhất (mỗi lớp giờ có bài riêng).
     function suggestFinalBand() {
-        const used = new Set(state.tests.filter((t) => testKind(t) === 'final').map((t) => String(t.data?.band || '').toUpperCase()));
-        if (!used.has('B1')) return 'B1';
-        if (!used.has('B2')) return 'B2';
-        return '';
+        const count = (band) => state.classes.filter((c) => String(c.band || '').toUpperCase() === band).length;
+        return count('B2') > count('B1') ? 'B2' : 'B1';
     }
 
     function nextOnthiTitle() {
@@ -487,6 +503,8 @@
         try {
             const data = await api('/api/practice_sets/test-admin');
             state.tests = Array.isArray(data.tests) ? data.tests : [];
+            state.classes = Array.isArray(data.classes) ? data.classes : [];
+            state.classMap = new Map(state.classes.map((c) => [c.id, c]));
             state.testsLoaded = true;
             renderTestLists();
             populateSubmissionTestSelect();
@@ -541,6 +559,7 @@
             <td class="actions-cell">
                 <button class="btn btn-outline-primary btn-xs" type="button" data-action="edit-test" data-id="${esc(test.id)}"><i class="bi bi-pencil"></i>Sửa</button>
                 <button class="btn btn-outline-secondary btn-xs" type="button" data-action="view-subs" data-id="${esc(test.id)}"><i class="bi bi-inboxes"></i>Xem bài nộp</button>
+                <button class="btn btn-outline-secondary btn-xs btn-icon" type="button" data-action="duplicate-test" data-id="${esc(test.id)}" title="Nhân bản (tạo bài mới giống hệt — VD cho lớp khác)"><i class="bi bi-copy"></i></button>
                 <a class="btn btn-outline-secondary btn-xs btn-icon" href="bai_test.html?id=${encodeURIComponent(test.id)}" target="_blank" rel="noopener" title="Mở trang học viên"><i class="bi bi-box-arrow-up-right"></i></a>
                 <button class="btn btn-outline-danger btn-xs btn-icon" type="button" data-action="delete-test" data-id="${esc(test.id)}" title="Xoá bài test"><i class="bi bi-trash"></i></button>
             </td>`;
@@ -558,6 +577,40 @@
         return `<td class="title-cell"><div class="row-title">${esc(test.title || '(Không tên)')}</div><div class="row-sub">${esc(note ? (note.length > 70 ? `${note.slice(0, 70)}…` : note) : updated)}</div></td>`;
     }
 
+    // Cột "Band / Lớp" của TEST CUỐI KHÓA.
+    function bandClassCell(test) {
+        const band = String(test.data?.band || '').toUpperCase();
+        const bandHtml = band ? `<span class="badge-soft badge-${band.toLowerCase()}">${esc(band)}</span>` : '<span class="badge-soft badge-closed">Thiếu band</span>';
+        const ids = classIdsOf(test.data);
+        if (!ids.length) {
+            return `${bandHtml}<div class="row-sub text-warning-emphasis mt-1"><i class="bi bi-exclamation-triangle me-1"></i>Chưa chọn lớp — đang áp dụng cho tất cả lớp ${esc(band || '')}</div>`;
+        }
+        const names = ids.map(classTitle);
+        const shown = names.slice(0, 2).map((n) => `<div>${esc(n)}</div>`).join('');
+        const more = names.length > 2 ? `<div class="text-muted">+${names.length - 2} lớp khác</div>` : '';
+        return `${bandHtml} <span class="badge-soft badge-section">${ids.length} lớp</span><div class="row-sub class-names mt-1" title="${esc(names.join('\n'))}">${shown}${more}</div>`;
+    }
+
+    // Cảnh báo phía trên bảng TEST CUỐI KHÓA: bài chưa chọn lớp, lớp có nhiều bài cùng bật.
+    function finalTestWarnings(finals) {
+        // Bài đã đóng thì không cần nhắc.
+        const enabled = finals.filter((t) => t.data?.enabled !== false && testStatus(t.data) !== 'closed');
+        const notes = [];
+        enabled.filter((t) => !classIdsOf(t.data).length).forEach((t) => {
+            const band = String(t.data?.band || '').toUpperCase() || '?';
+            notes.push(`Bài "${esc(t.title)}" chưa chọn lớp nên đang áp dụng cho <strong>tất cả lớp ${esc(band)}</strong>. Bấm "Sửa" → chọn lớp để chỉ lớp đó thấy bài.`);
+        });
+        const byClass = new Map();
+        enabled.forEach((t) => classIdsOf(t.data).forEach((id) => {
+            if (!byClass.has(id)) byClass.set(id, []);
+            byClass.get(id).push(t);
+        }));
+        byClass.forEach((list, id) => {
+            if (list.length > 1) notes.push(`Lớp "${esc(classTitle(id))}" đang có ${list.length} bài TEST CUỐI KHÓA bật (${list.map((t) => `"${esc(t.title)}"`).join(', ')}) — học viên chỉ thấy 1 bài (ưu tiên bài đang mở).`);
+        });
+        return notes;
+    }
+
     function renderTestLists() {
         const finals = state.tests.filter((t) => testKind(t) === 'final')
             .sort((a, b) => String(a.data?.band || 'Z').localeCompare(String(b.data?.band || 'Z'))
@@ -569,11 +622,9 @@
         const finalBody = document.getElementById('final-tests-body');
         if (finalBody) {
             finalBody.innerHTML = finals.length ? finals.map((t) => {
-                const band = String(t.data?.band || '').toUpperCase();
-                const bandHtml = band ? `<span class="badge-soft badge-${band.toLowerCase()}">${esc(band)}</span>` : '<span class="badge-soft badge-closed">Thiếu band</span>';
                 return `<tr data-test-row="${esc(t.id)}">
                     ${titleCell(t)}
-                    <td>${bandHtml}</td>
+                    <td class="band-class-cell">${bandClassCell(t)}</td>
                     <td>${scheduleText(t.data)}</td>
                     <td>${statusBadges(t.data)}</td>
                     <td class="nowrap">${passwordCell(t)}</td>
@@ -597,17 +648,11 @@
                 </tr>`).join('') : `<tr><td colspan="7"><div class="empty-state"><i class="bi bi-calendar-event d-block"></i><p class="mb-0">Chưa có đợt TEST KHÓA ÔN nào.</p></div></td></tr>`;
         }
 
-        // Cảnh báo: nhiều bài cuối khoá đang bật cho cùng một band.
         const warnEl = document.getElementById('final-warning');
         if (warnEl) {
-            const byBand = {};
-            finals.filter((t) => t.data?.enabled !== false).forEach((t) => {
-                const band = String(t.data?.band || '').toUpperCase() || '?';
-                byBand[band] = (byBand[band] || 0) + 1;
-            });
-            const dup = Object.entries(byBand).filter(([, n]) => n > 1);
-            warnEl.innerHTML = dup.length
-                ? `<div class="alert alert-warning py-2 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${dup.map(([band, n]) => `Band ${esc(band)} đang có ${n} bài TEST CUỐI KHÓA bật — học viên sẽ thấy tất cả.`).join(' ')} Tắt bớt bài cũ nếu không dùng nữa.</div>`
+            const notes = finalTestWarnings(finals);
+            warnEl.innerHTML = notes.length
+                ? `<div class="alert alert-warning py-2 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${notes.join('<br>')}</div>`
                 : '';
         }
 
@@ -671,9 +716,23 @@
         return state.optionsPromise;
     }
 
-    async function openEditor(test, kind) {
+    async function openEditor(test, kind, { duplicate = false } = {}) {
         if (state.editor?.dirty && !window.confirm('Bài test đang soạn có thay đổi chưa lưu. Bỏ các thay đổi đó?')) return;
-        if (test) {
+        if (test && duplicate) {
+            // Bản sao: giữ nguyên đề + thời gian, bỏ lớp, mật khẩu mới → chọn lớp khác rồi lưu.
+            const k = testKind(test);
+            const data = normalizeTestData(test.data, k);
+            if (k === 'final') data.class_ids = [];
+            data.access_password = randomPassword();
+            state.editor = {
+                id: null,
+                kind: k,
+                title: `${String(test.title || '').trim()} (bản sao)`,
+                data,
+                dirty: true,
+                notice: `Đang tạo bản sao của "${String(test.title || '')}" — đề và thời gian giữ nguyên, mật khẩu mới.${k === 'final' ? ' Chọn lớp' : ' Đặt lịch'} rồi bấm "Tạo bài test".`
+            };
+        } else if (test) {
             const k = testKind(test);
             state.editor = { id: test.id, kind: k, title: String(test.title || ''), data: normalizeTestData(test.data, k), dirty: false };
         } else {
@@ -731,6 +790,94 @@
             </div>`;
     }
 
+    // Lớp → các TEST CUỐI KHÓA khác (đang bật) đã gắn lớp đó, để báo "Đã có bài".
+    function otherFinalTestsByClass(excludeId) {
+        const map = new Map();
+        state.tests.forEach((t) => {
+            if (t.id === excludeId || testKind(t) !== 'final' || t.data?.enabled === false) return;
+            classIdsOf(t.data).forEach((id) => {
+                if (!map.has(id)) map.set(id, []);
+                map.get(id).push(t.title || '(Không tên)');
+            });
+        });
+        return map;
+    }
+
+    function classMatchesFilter(cls, filter) {
+        const q = String(filter || '').trim().toLowerCase();
+        return !q || String(cls.title || '').toLowerCase().includes(q);
+    }
+
+    // Ô chọn lớp cho TEST CUỐI KHÓA: lớp cùng band, lớp đã chọn lên đầu, lọc theo tên.
+    function classPickerHtml(ed) {
+        const d = ed.data;
+        const band = String(d.band || '').toUpperCase();
+        const selected = new Set(classIdsOf(d));
+        const filter = ed.classFilter || '';
+        const head = `<div class="field-label">Lớp áp dụng <span class="text-danger">*</span>
+                <span class="class-picker-count" id="class-picker-count">${selected.size ? `— đã chọn ${selected.size} lớp` : ''}</span></div>`;
+        if (!band) {
+            return `<div class="col-12">${head}<div class="class-picker-empty">Chọn band trước để hiện danh sách lớp.</div></div>`;
+        }
+        const used = otherFinalTestsByClass(ed.id);
+        const inBand = state.classes.filter((c) => String(c.band || '').toUpperCase() === band);
+        // Lớp đã chọn nhưng không còn trong danh sách (đã xoá / đổi band) vẫn hiện để bỏ chọn.
+        const missing = [...selected].filter((id) => !inBand.some((c) => c.id === id))
+            .map((id) => ({ id, title: classTitle(id), band: state.classMap.get(id)?.band || '', missing: true }));
+        const list = [...missing, ...inBand.filter((c) => selected.has(c.id)), ...inBand.filter((c) => !selected.has(c.id))];
+        const rows = list.map((c) => {
+            const checked = selected.has(c.id);
+            const usedBy = used.get(c.id);
+            const usedHtml = usedBy ? `<span class="class-used" title="${esc(usedBy.join('\n'))}"><i class="bi bi-exclamation-circle me-1"></i>Đã có: ${esc(usedBy[0])}${usedBy.length > 1 ? ` +${usedBy.length - 1}` : ''}</span>` : '';
+            const missingHtml = c.missing ? `<span class="class-used">${c.band && c.band !== band ? `band ${esc(c.band)}` : 'không còn trong danh sách lớp'}</span>` : '';
+            const hidden = classMatchesFilter(c, filter) ? '' : ' style="display:none;"';
+            return `<label class="class-option${checked ? ' is-checked' : ''}" data-class-row data-title="${esc(String(c.title || '').toLowerCase())}"${hidden}>
+                    <input type="checkbox" class="form-check-input mt-0" data-class-id="${esc(c.id)}" ${checked ? 'checked' : ''}>
+                    <span class="class-option-title">${esc(c.title || c.id)}</span>${usedHtml}${missingHtml}
+                </label>`;
+        }).join('');
+        const legacy = ed.id && !selected.size
+            ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Bài này chưa chọn lớp nên đang áp dụng cho <strong>tất cả lớp ${esc(band)}</strong>. Chọn lớp rồi lưu để chỉ các lớp đó thấy bài.</div>`
+            : '';
+        return `
+            <div class="col-12">
+                ${head}
+                ${legacy}
+                <div class="class-picker">
+                    <div class="class-picker-toolbar">
+                        <input type="search" class="form-control form-control-sm" data-class-filter value="${esc(filter)}" placeholder="Tìm lớp: giờ học, ngày khai giảng, tên giáo viên..." style="max-width: 340px;">
+                        <button type="button" class="btn btn-outline-secondary btn-xs" data-action="classes-select-visible"><i class="bi bi-check2-all"></i>Chọn các lớp đang hiện</button>
+                        <button type="button" class="btn btn-outline-secondary btn-xs" data-action="classes-clear"><i class="bi bi-x-lg"></i>Bỏ chọn tất cả</button>
+                    </div>
+                    <div class="class-picker-list" id="class-picker-list">
+                        ${rows || `<div class="class-picker-empty">Chưa có lớp band ${esc(band)} nào. Tạo lớp ở trang Quản lý Lớp học trước.</div>`}
+                    </div>
+                </div>
+                <div class="field-help">Chỉ học viên của các lớp đã chọn mới thấy bài (thẻ "TEST CUỐI KHÓA" ở trang Lớp học). Mỗi lớp nên chỉ có 1 bài đang bật.</div>
+            </div>`;
+    }
+
+    function updateClassPickerCount() {
+        const el = document.getElementById('class-picker-count');
+        const n = classIdsOf(state.editor?.data).length;
+        if (el) el.textContent = n ? `— đã chọn ${n} lớp` : '';
+    }
+
+    function setClassSelected(id, checked) {
+        const ed = state.editor;
+        if (!ed) return;
+        const set = new Set(classIdsOf(ed.data));
+        if (checked) set.add(id);
+        else set.delete(id);
+        ed.data.class_ids = [...set];
+        const input = document.querySelector(`#class-picker-list [data-class-id="${cssEscape(id)}"]`);
+        if (input) {
+            input.checked = checked;
+            input.closest('.class-option')?.classList.toggle('is-checked', checked);
+        }
+        markDirty();
+    }
+
     function generalSectionHtml(ed) {
         const d = ed.data;
         const isFinal = ed.kind === 'final';
@@ -741,12 +888,14 @@
             ? `<a class="btn btn-outline-secondary btn-xs" href="bai_test.html?id=${encodeURIComponent(ed.id)}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i>Trang học viên</a>`
             : '';
         const scheduleRequired = isFinal ? '' : ' <span class="text-danger">*</span>';
+        const notice = ed.notice ? `<div class="alert alert-info py-2 small mb-3"><i class="bi bi-copy me-1"></i>${esc(ed.notice)}</div>` : '';
         return `
             <div class="form-section">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <h3 class="mb-0"><i class="bi bi-info-circle text-purple"></i> Thông tin chung</h3>
                     <div class="d-flex gap-2 align-items-center flex-wrap">${kindBadge}${studentLink}</div>
                 </div>
+                ${notice}
                 <div class="row g-3">
                     <div class="col-md-${isFinal ? 8 : 12}">
                         <div class="field-label">Tiêu đề (hiện cho học viên) <span class="text-danger">*</span></div>
@@ -755,13 +904,14 @@
                     ${isFinal ? `
                     <div class="col-md-4">
                         <div class="field-label">Band <span class="text-danger">*</span></div>
-                        <select class="form-select" data-path="band">
+                        <select class="form-select" data-path="band" data-rerender="1">
                             <option value="" ${!d.band ? 'selected' : ''}>-- Chọn band --</option>
                             <option value="B1" ${d.band === 'B1' ? 'selected' : ''}>B1</option>
                             <option value="B2" ${d.band === 'B2' ? 'selected' : ''}>B2</option>
                         </select>
-                        <div class="field-help">Học viên Lớp học thấy bài của đúng band mình.</div>
-                    </div>` : ''}
+                        <div class="field-help">Chọn band để hiện danh sách lớp của band đó.</div>
+                    </div>
+                    ${classPickerHtml(ed)}` : ''}
                     <div class="col-md-4">
                         <div class="field-label">Mật khẩu vào bài <span class="text-danger">*</span></div>
                         <div class="input-group">
@@ -1120,6 +1270,27 @@
         const el = e.target;
         if (!state.editor || !el?.dataset) return;
 
+        if (el.dataset.classId !== undefined) {
+            if (e.type !== 'change') return;
+            setClassSelected(el.dataset.classId, el.checked);
+            updateClassPickerCount();
+            updateComputed();
+            return;
+        }
+        if (el.dataset.classFilter !== undefined) {
+            state.editor.classFilter = el.value;
+            document.querySelectorAll('#class-picker-list [data-class-row]').forEach((row) => {
+                row.style.display = classMatchesFilter({ title: row.dataset.title }, el.value) ? '' : 'none';
+            });
+            return;
+        }
+        if (el.dataset.path === 'band' && e.type === 'change') {
+            // Đổi band → bỏ các lớp không thuộc band mới.
+            const band = String(el.value || '').toUpperCase();
+            state.editor.data.class_ids = classIdsOf(state.editor.data)
+                .filter((id) => String(state.classMap.get(id)?.band || '').toUpperCase() === band);
+        }
+
         if (el.dataset.actionChange === 'pick-lesson') {
             if (e.type !== 'change') return;
             state.editor.data.sections.writing.lesson = el.value;
@@ -1328,6 +1499,8 @@
         data.__practice_type = TEST_TYPE;
         data.test_kind = ed.kind;
         data.band = ed.kind === 'final' ? (String(data.band || '').toUpperCase() || null) : null;
+        if (ed.kind === 'final') data.class_ids = classIdsOf(data);
+        else delete data.class_ids;
         data.enabled = data.enabled !== false;
         data.access_password = String(data.access_password || '').trim();
         data.note = String(data.note || '').trim();
@@ -1367,6 +1540,17 @@
         if (!data.access_password) errors.push('Đặt mật khẩu vào bài (bấm "Tạo ngẫu nhiên" nếu cần).');
         else if (/\s/.test(data.access_password)) errors.push('Mật khẩu không được chứa khoảng trắng.');
         if (isFinal && !['B1', 'B2'].includes(data.band)) errors.push('Chọn band (B1/B2) cho TEST CUỐI KHÓA.');
+        if (isFinal) {
+            const ids = classIdsOf(data);
+            if (!ids.length) errors.push('Chọn ít nhất một lớp cho TEST CUỐI KHÓA (mục "Lớp áp dụng").');
+            const wrongBand = ids.filter((id) => {
+                const cls = state.classMap.get(id);
+                return cls && String(cls.band || '').toUpperCase() !== data.band;
+            });
+            if (wrongBand.length) errors.push(`Lớp không thuộc band ${data.band}: ${wrongBand.map(classTitle).join(', ')} — bỏ chọn các lớp này.`);
+            const gone = ids.filter((id) => !state.classMap.has(id));
+            if (gone.length) warnings.push(`${gone.length} lớp đã chọn không còn trong danh sách lớp (có thể đã bị xoá).`);
+        }
         if (!isFinal && (!data.opens_at || !data.closes_at)) errors.push('TEST KHÓA ÔN cần đặt đủ giờ mở và giờ đóng.');
         const opens = toTime(data.opens_at);
         const closes = toTime(data.closes_at);
@@ -1414,9 +1598,11 @@
         }
 
         if (isFinal && data.enabled) {
-            const clash = state.tests.find((t) => t.id !== state.editor.id && testKind(t) === 'final'
-                && t.data?.enabled !== false && String(t.data?.band || '').toUpperCase() === data.band);
-            if (clash) warnings.push(`Đang có TEST CUỐI KHÓA ${data.band} khác đang bật ("${clash.title}") — học viên sẽ thấy cả hai.`);
+            const used = otherFinalTestsByClass(state.editor.id);
+            const clashes = classIdsOf(data).filter((id) => used.has(id));
+            if (clashes.length) {
+                warnings.push(`${clashes.length} lớp đã có TEST CUỐI KHÓA khác đang bật (${clashes.slice(0, 3).map((id) => `${classTitle(id)}: "${used.get(id)[0]}"`).join('; ')}${clashes.length > 3 ? '; …' : ''}) — mỗi lớp học viên chỉ thấy 1 bài (ưu tiên bài đang mở). Nên tắt bài cũ.`);
+            }
         }
         if (closes !== null && closes < Date.now()) warnings.push('Giờ đóng đã qua — học viên sẽ không vào làm được.');
         return { errors, warnings };
@@ -1575,8 +1761,66 @@
             name: u?.full_name || u?.email || u?.username || (userId ? `${String(userId).slice(0, 8)}…` : '—'),
             code: u?.account_code || u?.username || '',
             email: u?.email || '',
-            band: u?.band || ''
+            band: u?.band || '',
+            classId: u?.assigned_class_id || ''
         };
+    }
+
+    // Lớp của bài nộp: lớp lúc nộp (server gắn vào metadata.class_id); bài cũ chưa có
+    // thì lấy lớp hiện tại của học viên.
+    function classOfResult(result) {
+        return String(result?.metadata?.class_id || '') || userInfo(result?.user_id).classId || '';
+    }
+
+    function matchesClassFilter(result, classId) {
+        if (!classId) return true;
+        const cls = classOfResult(result);
+        return classId === '__none' ? !cls : cls === classId;
+    }
+
+    // Dropdown "Lớp" ở tab Bài nộp: các lớp có bài nộp trong bài test đang chọn.
+    function populateSubmissionClassSelect(rows) {
+        const select = document.getElementById('sub-class-select');
+        if (!select) return;
+        const counts = new Map();
+        let none = 0;
+        rows.forEach((r) => {
+            const cls = classOfResult(r);
+            if (!cls) none += 1;
+            else counts.set(cls, (counts.get(cls) || 0) + 1);
+        });
+        if (state.subs.classId && state.subs.classId !== '__none' && !counts.has(state.subs.classId)) state.subs.classId = '';
+        if (state.subs.classId === '__none' && !none) state.subs.classId = '';
+        const options = [...counts.entries()]
+            .map(([id, n]) => ({ id, n, title: classTitle(id) }))
+            .sort((a, b) => a.title.localeCompare(b.title, 'vi', { numeric: true }));
+        const html = `<option value="">Tất cả lớp${counts.size ? ` (${counts.size})` : ''}</option>`
+            + options.map((o) => `<option value="${esc(o.id)}">${esc(o.title)} — ${o.n} bài</option>`).join('')
+            + (none ? `<option value="__none">Chưa xác định lớp — ${none} bài</option>` : '');
+        if (select.dataset.html !== html) {
+            select.innerHTML = html;
+            select.dataset.html = html;
+        }
+        select.value = state.subs.classId;
+        select.disabled = !counts.size && !none;
+    }
+
+    // Bài nộp khớp bộ lọc hiện tại (dùng cho bảng và xuất Word).
+    function filteredSubmissionRows({ ignoreSection = false } = {}) {
+        const { testId, classId, section, status, search } = state.subs;
+        const q = String(search || '').trim().toLowerCase();
+        return state.results.filter((r) => {
+            if (testIdOf(r) !== testId) return false;
+            if (!matchesClassFilter(r, classId)) return false;
+            if (!ignoreSection && section && sectionOf(r) !== section) return false;
+            if (status && gradeState(r) !== status) return false;
+            if (q) {
+                const u = userInfo(r.user_id);
+                const hay = [u.name, u.code, u.email, r.user_id].join(' ').toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
     }
 
     function populateSubmissionTestSelect() {
@@ -1643,13 +1887,17 @@
         const body = document.getElementById('sub-table-body');
         const summaryEl = document.getElementById('sub-summary');
         if (!body) return;
-        const { testId, section, status, search } = state.subs;
+        const { testId } = state.subs;
         if (!testId) {
             body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">Chọn một bài test để xem bài nộp.</td></tr>';
             if (summaryEl) summaryEl.innerHTML = '';
+            populateSubmissionClassSelect([]);
             return;
         }
-        const all = state.results.filter((r) => testIdOf(r) === testId);
+        const testRows = state.results.filter((r) => testIdOf(r) === testId);
+        populateSubmissionClassSelect(testRows);
+        // Số liệu tóm tắt theo lớp đang lọc.
+        const all = testRows.filter((r) => matchesClassFilter(r, state.subs.classId));
         if (summaryEl) {
             const students = new Set(all.map((r) => r.user_id)).size;
             const test = state.tests.find((t) => t.id === testId);
@@ -1661,27 +1909,19 @@
                     return `<div class="section-count-chip"><i class="bi ${SECTION_ICONS[k]} me-1"></i>${SECTION_LABELS[k]}: <strong>${rows.length}</strong>${pending ? ` <span class="badge-soft badge-pending ms-1">${pending} chờ chấm</span>` : ''}</div>`;
                 }).join('');
         }
-        const q = search.trim().toLowerCase();
-        const rows = all.filter((r) => {
-            if (section && sectionOf(r) !== section) return false;
-            if (status && gradeState(r) !== status) return false;
-            if (q) {
-                const u = userInfo(r.user_id);
-                const hay = [u.name, u.code, u.email, r.user_id].join(' ').toLowerCase();
-                if (!hay.includes(q)) return false;
-            }
-            return true;
-        });
+        const rows = filteredSubmissionRows();
         if (!rows.length) {
-            body.innerHTML = `<tr><td colspan="8"><div class="empty-state"><i class="bi bi-inbox d-block"></i><p class="mb-0">${all.length ? 'Không có bài nộp khớp bộ lọc.' : 'Bài test này chưa có bài nộp nào.'}</p></div></td></tr>`;
+            body.innerHTML = `<tr><td colspan="8"><div class="empty-state"><i class="bi bi-inbox d-block"></i><p class="mb-0">${testRows.length ? 'Không có bài nộp khớp bộ lọc.' : 'Bài test này chưa có bài nộp nào.'}</p></div></td></tr>`;
             return;
         }
         body.innerHTML = rows.map((r) => {
             const u = userInfo(r.user_id);
             const bandValue = realBand(r.metadata?.band);
             const band = bandValue ? `<span class="badge-soft badge-section">${esc(bandValue)}</span>` : '<span class="text-muted">—</span>';
+            const cls = classOfResult(r);
+            const classLine = cls ? `<div class="row-sub"><i class="bi bi-people me-1"></i>${esc(classTitle(cls))}</div>` : '';
             return `<tr>
-                <td><div class="row-title">${esc(u.name)}</div><div class="row-sub">${esc(u.email)}</div></td>
+                <td><div class="row-title">${esc(u.name)}</div><div class="row-sub">${esc(u.email)}</div>${classLine}</td>
                 <td>${esc(u.code || '—')}</td>
                 <td>${sectionBadge(sectionOf(r))}</td>
                 <td>${scoreText(r)}</td>
@@ -1757,8 +1997,9 @@
         }).join('');
     }
 
-    function writingAnswersHtml(md, test) {
-        const ua = md.user_answers;
+    // Các câu trả lời Writing trong metadata.user_answers → [{ part, key, prompt, answer, wc }].
+    function writingItems(md) {
+        const ua = md?.user_answers;
         const items = [];
         if (isObj(ua)) {
             Object.keys(ua).forEach((partKey) => {
@@ -1770,11 +2011,19 @@
                 });
             });
         }
+        return items;
+    }
+
+    function writingAnswersHtml(md, test, row) {
+        const items = writingItems(md);
         const lesson = md.lesson || md.lesson_key || test?.data?.sections?.writing?.lesson || '';
         const lessonLink = lesson ? `<a class="btn btn-outline-secondary btn-xs mb-2" href="writing_question.html?lesson=${encodeURIComponent(lesson)}" target="_blank" rel="noopener"><i class="bi bi-file-text"></i>Xem đề (${esc(lesson)})</a>` : '';
+        const wordBtn = items.length && row?.id
+            ? `<button class="btn btn-outline-primary btn-xs mb-2 ms-1" type="button" data-action="export-writing-one" data-id="${esc(row.id)}"><i class="bi bi-file-earmark-word"></i>Tải file Word</button>`
+            : '';
         if (!items.length) return `${lessonLink}<div class="text-muted small">Không có dữ liệu bài viết trong bài nộp này.</div>`;
         const totalWords = items.reduce((sum, it) => sum + it.wc, 0);
-        return `${lessonLink}<div class="text-muted small mb-2">Tổng số từ: <strong>${totalWords}</strong></div>` + items.map((it) => `
+        return `${lessonLink}${wordBtn}<div class="text-muted small mb-2">Tổng số từ: <strong>${totalWords}</strong></div>` + items.map((it) => `
             <div class="detail-card">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <div class="prompt mb-0">[${esc(String(it.part).toUpperCase())}] ${esc(it.key)}</div>
@@ -1791,6 +2040,7 @@
         const chips = [
             ['Học viên', u.name],
             ['Mã HV', u.code || '—'],
+            ['Lớp', classTitle(classOfResult(row)) || '—'],
             ['Phần', SECTION_LABELS[section] || section],
             ['Nộp lúc', formatDateTime(row.submitted_at)],
             ['Điểm', row.total_score !== null && row.total_score !== undefined ? `${row.total_score}${row.max_score ? `/${row.max_score}` : ''}` : '—'],
@@ -1846,7 +2096,7 @@
             } else if (section === 'speaking') {
                 html = `<div class="detail-section-title"><i class="bi bi-mic"></i>Ghi âm Speaking</div>${speakingAnswersHtml(md)}`;
             } else if (section === 'writing') {
-                html = `<div class="detail-section-title"><i class="bi bi-pencil"></i>Bài viết Writing</div>${writingAnswersHtml(md, test)}`;
+                html = `<div class="detail-section-title"><i class="bi bi-pencil"></i>Bài viết Writing</div>${writingAnswersHtml(md, test, full)}`;
             } else {
                 html = '<div class="text-muted">Không nhận dạng được phần của bài nộp.</div>';
             }
@@ -1927,6 +2177,142 @@
 
     /* ═══════════════ Sự kiện ═══════════════ */
 
+    /* ═══════════════ Xuất Word (Writing) ═══════════════ */
+
+    function partLabel(partKey) {
+        const m = String(partKey || '').match(/(\d+)/);
+        return m ? `Part ${m[1]}` : String(partKey || '').toUpperCase();
+    }
+
+    // Khối nội dung Word cho một bài Writing (xem js/docx_writer.js).
+    function writingDocBlocks(row, test) {
+        const md = row.metadata || {};
+        const u = userInfo(row.user_id);
+        const cls = classOfResult(row);
+        const items = writingItems(md);
+        const totalWords = items.reduce((sum, it) => sum + it.wc, 0);
+        const label = (text) => ({ text, bold: true });
+        const graded = Boolean(md.admin_graded_at);
+        const band = realBand(md.band);
+        const score = graded && row.total_score !== null && row.total_score !== undefined
+            ? `${row.total_score}${row.max_score ? `/${row.max_score}` : ''}` : '';
+        const blocks = [
+            { type: 'heading', level: 1, text: `${u.name}${u.code ? ` — ${u.code}` : ''}` },
+            { type: 'para', spacingAfter: 2, runs: [label('Bài test: '), { text: `${test?.title || row.set_title || md.test_title || ''} · Writing` }] }
+        ];
+        if (cls) blocks.push({ type: 'para', spacingAfter: 2, runs: [label('Lớp: '), { text: classTitle(cls) }] });
+        blocks.push({
+            type: 'para',
+            spacingAfter: 2,
+            runs: [label('Nộp lúc: '), { text: formatDateTime(row.submitted_at) }, { text: '   ' }, label('Thời gian làm: '), { text: formatDuration(row.duration_seconds) }, { text: '   ' }, label('Tổng số từ: '), { text: String(totalWords) }]
+        });
+        blocks.push({
+            type: 'para',
+            spacingAfter: 6,
+            runs: [label('Band: '), { text: graded && band ? band : '..........' }, { text: '      ' }, label('Điểm: '), { text: score || '..........' }]
+        });
+        if (!items.length) {
+            blocks.push({ type: 'para', runs: [{ text: '(Bài nộp không có dữ liệu bài viết.)', italic: true, color: '777777' }] });
+        }
+        let lastPart = null;
+        items.forEach((it) => {
+            if (it.part !== lastPart) {
+                blocks.push({ type: 'heading', level: 2, text: partLabel(it.part) });
+                lastPart = it.part;
+            }
+            if (it.prompt) blocks.push({ type: 'para', spacingBefore: 4, spacingAfter: 2, runs: [{ text: it.prompt, italic: true, color: '555555', size: 11 }] });
+            blocks.push({
+                type: 'para',
+                spacingAfter: 8,
+                runs: [
+                    it.answer.trim() ? { text: it.answer } : { text: '(Không trả lời)', italic: true, color: '999999' },
+                    { text: `  (${it.wc} từ)`, color: '888888', size: 10 }
+                ]
+            });
+        });
+        blocks.push({ type: 'para', spacingBefore: 12, spacingAfter: 4, runs: [label('Nhận xét của giáo viên:')] });
+        if (md.admin_note) blocks.push({ type: 'para', runs: [{ text: String(md.admin_note) }] });
+        else blocks.push({ type: 'para', runs: [{ text: '\n\n' }] });
+        return blocks;
+    }
+
+    function fileDate(date = new Date()) {
+        return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
+    }
+
+    function setButtonBusy(btn, busy, html) {
+        if (!btn) return;
+        if (busy) {
+            btn.dataset.html = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${html || ''}`;
+        } else {
+            btn.disabled = false;
+            if (btn.dataset.html) btn.innerHTML = btn.dataset.html;
+        }
+    }
+
+    // Bản đầy đủ (có user_answers) của các bài nộp — API trả tối đa 50 bài mỗi lần.
+    async function fetchFullResults(ids) {
+        const out = [];
+        for (let i = 0; i < ids.length; i += 50) {
+            const data = await api(`/api/practice_results/list?ids=${ids.slice(i, i + 50).join(',')}`);
+            out.push(...(Array.isArray(data.results) ? data.results : []));
+        }
+        return out;
+    }
+
+    async function exportOneWriting(id, btn) {
+        if (!window.DocxWriter) return alert('Chưa tải được bộ tạo file Word — tải lại trang rồi thử lại.');
+        let row = state.detail?.id === id && state.detail?.metadata?.user_answers ? state.detail : null;
+        setButtonBusy(btn, true, 'Đang tạo...');
+        try {
+            if (!row) row = (await fetchFullResults([id]))[0];
+            if (!row) throw new Error('Không tìm thấy bài nộp (có thể đã bị xoá).');
+            const test = state.tests.find((t) => t.id === testIdOf(row));
+            const u = userInfo(row.user_id);
+            const blob = window.DocxWriter.build(writingDocBlocks(row, test));
+            window.DocxWriter.download(blob, `Writing - ${u.name}${u.code ? ` (${u.code})` : ''} - ${test?.title || 'Bai test'}`);
+        } catch (error) {
+            alert(`Không tạo được file Word: ${error.message}`);
+        } finally {
+            setButtonBusy(btn, false);
+        }
+    }
+
+    // Xuất mọi bài Writing khớp bộ lọc hiện tại (bài test, lớp, trạng thái, tìm kiếm) vào
+    // một file Word — mỗi học viên một trang, sắp theo lớp rồi tên.
+    async function exportWritingWord(btn) {
+        if (!window.DocxWriter) return alert('Chưa tải được bộ tạo file Word — tải lại trang rồi thử lại.');
+        const testId = state.subs.testId;
+        if (!testId) return alert('Chọn bài test trước.');
+        const test = state.tests.find((t) => t.id === testId);
+        const rows = filteredSubmissionRows({ ignoreSection: true }).filter((r) => sectionOf(r) === 'writing');
+        if (!rows.length) return alert('Không có bài Writing nào khớp bộ lọc hiện tại.');
+        setButtonBusy(btn, true, `Đang tạo (${rows.length} bài)...`);
+        try {
+            if (!state.users) await loadUsers();
+            const full = await fetchFullResults(rows.map((r) => r.id));
+            if (!full.length) throw new Error('Không tải được bài nộp.');
+            const sortKey = (r) => [classTitle(classOfResult(r)) || '~', userInfo(r.user_id).name].join('|');
+            full.sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'vi', { numeric: true }));
+            const blocks = [];
+            full.forEach((row, i) => {
+                if (i) blocks.push({ type: 'pagebreak' });
+                blocks.push(...writingDocBlocks(row, test));
+            });
+            const classId = state.subs.classId;
+            const classPart = classId ? (classId === '__none' ? 'Chưa xác định lớp' : classTitle(classId)) : 'Tất cả lớp';
+            const blob = window.DocxWriter.build(blocks);
+            window.DocxWriter.download(blob, `Writing - ${test?.title || 'Bai test'} - ${classPart} - ${fileDate()}`);
+            if (full.length < rows.length) alert(`Đã xuất ${full.length}/${rows.length} bài (một số bài không tải được).`);
+        } catch (error) {
+            alert(`Không tạo được file Word: ${error.message}`);
+        } finally {
+            setButtonBusy(btn, false);
+        }
+    }
+
     async function onActionClick(e) {
         const target = e.target.closest('[data-action], .menu-item[data-tab]');
         if (!target) return;
@@ -1957,10 +2343,39 @@
                 if (test) openEditor(test);
                 break;
             }
+            case 'duplicate-test': {
+                const test = state.tests.find((t) => t.id === id);
+                if (test) openEditor(test, undefined, { duplicate: true });
+                break;
+            }
+            case 'classes-select-visible': {
+                const rows = Array.from(document.querySelectorAll('#class-picker-list [data-class-row]'))
+                    .filter((row) => row.style.display !== 'none');
+                rows.forEach((row) => {
+                    const input = row.querySelector('[data-class-id]');
+                    if (input) setClassSelected(input.dataset.classId, true);
+                });
+                updateClassPickerCount();
+                updateComputed();
+                break;
+            }
+            case 'classes-clear': {
+                classIdsOf(state.editor?.data).forEach((cid) => setClassSelected(cid, false));
+                updateClassPickerCount();
+                updateComputed();
+                break;
+            }
+            case 'export-writing-word':
+                exportWritingWord(target);
+                break;
+            case 'export-writing-one':
+                exportOneWriting(id, target);
+                break;
             case 'view-subs':
                 state.subs.section = '';
                 state.subs.status = '';
-                ['sub-section-select', 'sub-status-select'].forEach((sid) => { const el = document.getElementById(sid); if (el) el.value = ''; });
+                state.subs.classId = '';
+                ['sub-section-select', 'sub-status-select', 'sub-class-select'].forEach((sid) => { const el = document.getElementById(sid); if (el) el.value = ''; });
                 state.subs.testId = id;
                 switchTab('tab-submissions');
                 break;
@@ -2092,9 +2507,11 @@
 
         document.getElementById('sub-test-select')?.addEventListener('change', async (e) => {
             state.subs.testId = e.target.value;
+            state.subs.classId = '';
             if (state.subs.testId && !state.users && state.results.some((r) => testIdOf(r) === state.subs.testId)) await loadUsers();
             renderSubmissions();
         });
+        document.getElementById('sub-class-select')?.addEventListener('change', (e) => { state.subs.classId = e.target.value; renderSubmissions(); });
         document.getElementById('sub-section-select')?.addEventListener('change', (e) => { state.subs.section = e.target.value; renderSubmissions(); });
         document.getElementById('sub-status-select')?.addEventListener('change', (e) => { state.subs.status = e.target.value; renderSubmissions(); });
         document.getElementById('sub-search-input')?.addEventListener('input', (e) => { state.subs.search = e.target.value; renderSubmissions(); });

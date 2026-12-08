@@ -18,6 +18,8 @@ Lưu trong bảng `practice_sets`, loại logic `aptis_test`:
     "__practice_type": "aptis_test",
     "test_kind": "final" | "onthi",         // final = Lớp học (thẻ cuối lưới buổi); onthi = mục TEST KHÓA ÔN
     "band": "B1" | "B2" | null,             // final: bắt buộc; onthi: null
+    "class_ids": ["<uuid homework_class>"], // final: các lớp được làm bài (bắt buộc khi lưu từ admin).
+                                            //   Rỗng/thiếu = bài cũ, áp dụng mọi lớp cùng band.
     "enabled": true,                         // false = học viên không thấy
     "access_password": "abc123",             // CHỈ admin đọc được (server cắt khỏi mọi response cho học viên)
     "opens_at": "ISO" | null,                // null = mở ngay
@@ -115,6 +117,7 @@ metadata: {
   "test_token": "<token từ test-unlock>",      // server kiểm tra rồi xoá, lưu test_verified=true
   "client_submission_id": "…",
   "test_band": "B1|B2",                        // band của lớp; KHÔNG ghi vào metadata.band
+  "class_id": "<uuid>",                        // server tự gắn = lớp hiện tại của học viên (bỏ giá trị client gửi)
   "band": "Pending",                           // Speaking/Writing: band giáo viên chấm (chờ chấm)
   // + dữ liệu riêng của kỹ năng như hiện nay: key_review / speaking_answers / user_answers …
   // Speaking thêm missing_recordings: [nhãn câu không có bản ghi]
@@ -164,6 +167,9 @@ Bài test do giáo viên chấm: nộp Writing **không** chạy AI sửa lỗi,
 
 **Danh sách bài test**
 - **Lớp học** (`lop_hoc.html`): thêm thẻ "TEST CUỐI KHÓA" sau buổi cuối của band.
+  - Server chỉ trả bài có `class_ids` chứa lớp của học viên (hoặc bài cũ không có `class_ids` cùng band).
+  - Tóm tắt có `for_class: true` cho bài riêng của lớp; lớp đã có bài riêng thì trang Lớp học bỏ bài chung cả band.
+  - Học viên lớp khác mở link bài → `test-unlock` 403 "Bài test này không dành cho lớp của bạn."
 - **Ôn thi:** thêm mục menu "TEST KHÓA ÔN", dẫn tới `test_khoa_on.html` là danh sách các đợt test.
 
 ## 5. Admin
@@ -175,8 +181,14 @@ Trang `admin_aptis_tests.html`. Link tới trang này đặt ở `admin_upload` 
   - Speaking chia theo part, có upload ảnh và audio,
   - chọn bài writing.
 - Đặt mật khẩu, lịch mở, bật/tắt bài.
+- TEST CUỐI KHÓA: chọn lớp áp dụng (ô "Lớp áp dụng", lọc theo band + tên lớp). `test-admin` trả kèm `classes: [{id,title,band}]`.
+- Nhân bản bài (nút copy): giữ đề + thời gian, bỏ lớp, mật khẩu mới.
 - Xem bài nộp theo từng test (lọc `submissionKind=aptis_test`):
   - điểm Listening / Reading,
   - nghe ghi âm Speaking,
   - đọc bài Writing,
   - chấm tay qua `PATCH /api/practice_results/update`.
+- Lọc bài nộp theo lớp: lớp = `metadata.class_id` (bài nộp mới), bài cũ thì lấy lớp hiện tại của học viên.
+- Xuất Word (Writing): `js/docx_writer.js` tạo .docx ngay trên trình duyệt.
+  - Nút "Xuất Word (Writing)": mọi bài Writing khớp bộ lọc (bài test, lớp, trạng thái, tìm kiếm), mỗi học viên 1 trang, sắp theo lớp rồi tên.
+  - Nút "Tải file Word" trong cửa sổ chấm: 1 bài.

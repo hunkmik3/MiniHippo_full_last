@@ -696,6 +696,25 @@
 
         .modal .btn { padding: 0.5rem 1rem; }
         .modal .btn.btn-xs { padding: 0.3rem 0.6rem; }
+
+        /* ── Chọn lớp cho TEST CUỐI KHÓA ── */
+        .class-picker { border: 1px solid var(--border); border-radius: 0.6rem; background: #fff; }
+        .class-picker-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.6rem; border-bottom: 1px solid var(--border); background: #fcfcff; border-radius: 0.6rem 0.6rem 0 0; }
+        .class-picker-list { max-height: 280px; overflow-y: auto; padding: 0.25rem 0.5rem; }
+        .class-option { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.35rem; border-bottom: 1px dashed #eef0f4; cursor: pointer; font-size: 0.86rem; margin: 0; border-radius: 0.35rem; }
+        .class-option:last-child { border-bottom: none; }
+        .class-option:hover { background: #f8f7ff; }
+        .class-option.is-checked { background: #f3f0ff; }
+        .class-option-title { flex: 1 1 auto; min-width: 0; }
+        .class-used { flex: 0 0 auto; font-size: 0.72rem; color: #b45309; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+        .class-picker-count { font-weight: 500; color: var(--text-secondary); }
+        .class-picker-empty { padding: 0.75rem; font-size: 0.85rem; color: var(--text-secondary); }
+        .band-class-cell { min-width: 150px; max-width: 190px; }
+        .band-class-cell .class-names { line-height: 1.35; font-size: 0.72rem; }
+        /* Bảng bài test: nút thao tác xuống 2 dòng để bảng không quá rộng. */
+        #final-tests-body .actions-cell, #onthi-tests-body .actions-cell { white-space: normal; min-width: 170px; max-width: 190px; }
+        #final-tests-body .actions-cell .btn, #onthi-tests-body .actions-cell .btn { margin: 0 0.2rem 0.3rem 0; }
+        @media (max-width: 576px) { .class-used { display: none; } }
     </style>
 </head>
 
@@ -836,14 +855,14 @@
                             </button>
                         </div>
                     </div>
-                    <p class="section-subtitle mt-0">Mỗi band (B1/B2) thường có một bài. Học viên Lớp học thấy thẻ "TEST CUỐI KHÓA" sau buổi cuối của band mình.</p>
+                    <p class="section-subtitle mt-0">Mỗi bài gắn với một hoặc nhiều lớp. Học viên Lớp học thấy thẻ "TEST CUỐI KHÓA" sau buổi cuối khi lớp của mình được chọn. Dùng nút <i class="bi bi-copy"></i> để nhân bản bài cho lớp khác.</p>
                     <div id="final-warning"></div>
                     <div class="table-responsive">
                         <table class="data-table">
                             <thead>
                                 <tr>
                                     <th>Tiêu đề</th>
-                                    <th>Band</th>
+                                    <th>Band / Lớp</th>
                                     <th>Lịch mở</th>
                                     <th>Trạng thái</th>
                                     <th>Mật khẩu</th>
@@ -909,13 +928,21 @@
                 <div class="form-section">
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                         <h3 class="mb-0"><i class="bi bi-inboxes text-purple"></i> Bài nộp theo bài test</h3>
-                        <button class="btn btn-outline-secondary btn-xs" type="button" data-action="reload-submissions">
-                            <i class="bi bi-arrow-clockwise"></i>Tải lại
-                        </button>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <button class="btn btn-outline-primary btn-xs" type="button" data-action="export-writing-word" title="Xuất bài Writing khớp bộ lọc (bài test, lớp, trạng thái, tìm kiếm) ra 1 file Word — mỗi học viên 1 trang">
+                                <i class="bi bi-file-earmark-word"></i>Xuất Word (Writing)
+                            </button>
+                            <button class="btn btn-outline-secondary btn-xs" type="button" data-action="reload-submissions">
+                                <i class="bi bi-arrow-clockwise"></i>Tải lại
+                            </button>
+                        </div>
                     </div>
                     <div class="filter-bar">
                         <select class="form-select" id="sub-test-select" style="max-width: 360px;">
                             <option value="">-- Chọn bài test --</option>
+                        </select>
+                        <select class="form-select" id="sub-class-select" style="max-width: 320px;" title="Lọc theo lớp học">
+                            <option value="">Tất cả lớp</option>
                         </select>
                         <select class="form-select" id="sub-section-select" style="max-width: 170px;">
                             <option value="">Tất cả phần</option>
@@ -1038,6 +1065,7 @@
     </script>
 
     <!-- Module JS -->
+    <script src="js/docx_writer.js"></script>
     <script src="js/admin_aptis_tests.js"></script>
 </body>
 

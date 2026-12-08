@@ -218,6 +218,9 @@ export default async function handler(req, res) {
       mergedMetadata.test_kind = test.test_kind || mergedMetadata.test_kind || null;
       mergedMetadata.test_title = test.title || mergedMetadata.test_title || null;
       mergedMetadata.test_verified = true;
+      // Lớp của học viên lúc nộp (server tự gắn) → trang admin lọc bài nộp theo lớp,
+      // kể cả khi học viên chuyển lớp sau này.
+      if (!isAdminSubmitter) mergedMetadata.class_id = authResult.user.assignedClassId || null;
     }
 
     if (normalizedPracticeType === 'writing') {
