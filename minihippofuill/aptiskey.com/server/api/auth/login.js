@@ -58,6 +58,14 @@ export default async function handler(req, res) {
     if (m === 'vstep') return course === 'vstep';
     return false;
   }
+  // Module tài khoản thuộc về (để trang đăng nhập tự chọn đúng khi học viên chọn nhầm).
+  function accountModuleOf(profile) {
+    const course = resolveCourse(profile);
+    if (course === 'lớp học') return 'lop_hoc';
+    if (course === 'vstep') return 'vstep';
+    if (course === 'aptis' || course === 'lớp ôn thi') return 'aptis';
+    return '';
+  }
   function moduleLabel(mod) {
     if (mod === 'lop_hoc') return 'Lớp Học';
     if (mod === 'vstep') return 'VSTEP';
@@ -115,8 +123,12 @@ export default async function handler(req, res) {
 
     // Check module access — chỉ chặn nếu user truyền module và không có quyền.
     if (requestedModule && !canAccessModule(profile, requestedModule)) {
+      // Chỉ tới được đây khi đã đúng mật khẩu → báo module của tài khoản không lộ gì thêm.
+      const accountModule = accountModuleOf(profile);
       return res.status(403).json({
         error: `Tài khoản này không có quyền truy cập module ${moduleLabel(requestedModule)}.`
+          + (accountModule ? ` Tài khoản thuộc module ${moduleLabel(accountModule)}.` : ''),
+        accountModule: accountModule || null
       });
     }
 

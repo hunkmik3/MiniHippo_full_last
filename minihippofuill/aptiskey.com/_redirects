@@ -1,0 +1,4 @@
+# Cloudflare Pages redirects (tools/build_cloudflare.mjs chép file này vào dist/).
+# Link riêng VSTEP: trang đăng nhập khoá sẵn module VSTEP (xem login.html, LOCKED_MODULE).
+/vstep    /login?module=vstep    302
+/vstep/   /login?module=vstep    302
