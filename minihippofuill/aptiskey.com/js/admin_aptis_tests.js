@@ -1782,6 +1782,19 @@
     function populateSubmissionClassSelect(rows) {
         const select = document.getElementById('sub-class-select');
         if (!select) return;
+        // TEST KHÓA ÔN: học viên Ôn thi không thuộc lớp nào → tắt bộ lọc lớp.
+        const test = state.tests.find((t) => t.id === state.subs.testId);
+        if (test && testKind(test) === 'onthi') {
+            state.subs.classId = '';
+            const html = '<option value="">Không chia lớp (TEST KHÓA ÔN)</option>';
+            if (select.dataset.html !== html) {
+                select.innerHTML = html;
+                select.dataset.html = html;
+            }
+            select.value = '';
+            select.disabled = true;
+            return;
+        }
         const counts = new Map();
         let none = 0;
         rows.forEach((r) => {
@@ -2302,9 +2315,11 @@
                 blocks.push(...writingDocBlocks(row, test));
             });
             const classId = state.subs.classId;
-            const classPart = classId ? (classId === '__none' ? 'Chưa xác định lớp' : classTitle(classId)) : 'Tất cả lớp';
+            const classPart = testKind(test) === 'onthi'
+                ? ''
+                : ` - ${classId ? (classId === '__none' ? 'Chưa xác định lớp' : classTitle(classId)) : 'Tất cả lớp'}`;
             const blob = window.DocxWriter.build(blocks);
-            window.DocxWriter.download(blob, `Writing - ${test?.title || 'Bai test'} - ${classPart} - ${fileDate()}`);
+            window.DocxWriter.download(blob, `Writing - ${test?.title || 'Bai test'}${classPart} - ${fileDate()}`);
             if (full.length < rows.length) alert(`Đã xuất ${full.length}/${rows.length} bài (một số bài không tải được).`);
         } catch (error) {
             alert(`Không tạo được file Word: ${error.message}`);
