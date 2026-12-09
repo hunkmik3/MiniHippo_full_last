@@ -10,10 +10,6 @@ const LOP_HOC_CONFIG = {
   B2: { sessions: 19, label: 'Band B2', color: 'b2' }
 };
 
-const SPEAKING_SESSIONS = {
-  'B1-6': true,
-  'B2-5': true
-};
 const KEY_LISTENING_SET_TYPE = 'key_listening';
 const KEY_READING_SET_TYPE = 'key_reading';
 
@@ -533,14 +529,10 @@ function showLockedMessage(number, band) {
   alert(`Buổi ${number} hiện đang bị khóa.`);
 }
 
-// URL vào bài BTVN của buổi (speaking dùng trang riêng).
+// URL vào bài BTVN của buổi. Mọi buổi (kể cả buổi Speaking B1-6, B2-5) dùng buoi_hoc.html —
+// đúng trang admin "Xem trước" (tự phát audio, đếm giờ, tự ghi âm). Trước đây buổi Speaking
+// mở speaking_cauhoi_part.html (giao diện cũ) nên học viên thấy khác bản xem trước.
 function buildBtvnUrl(band, number, meta) {
-  const key = `${band}-${number}`;
-  if (SPEAKING_SESSIONS[key]) {
-    const q = new URLSearchParams({ buoi: key, band, session: String(number) });
-    if (meta.classId) q.set('classId', meta.classId);
-    return `speaking_cauhoi_part.html?${q.toString()}`;
-  }
   const q = new URLSearchParams({ band, session: String(number) });
   if (meta.classId) q.set('classId', meta.classId);
   return `buoi_hoc.html?${q.toString()}`;

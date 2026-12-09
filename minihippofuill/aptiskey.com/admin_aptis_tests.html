@@ -929,9 +929,21 @@
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                         <h3 class="mb-0"><i class="bi bi-inboxes text-purple"></i> Bài nộp theo bài test</h3>
                         <div class="d-flex gap-2 flex-wrap">
-                            <button class="btn btn-outline-primary btn-xs" type="button" data-action="export-writing-word" title="Xuất bài Writing khớp bộ lọc (bài test, lớp, trạng thái, tìm kiếm) ra 1 file Word — mỗi học viên 1 trang">
-                                <i class="bi bi-file-earmark-word"></i>Xuất Word (Writing)
+                            <button class="btn btn-outline-success btn-xs" type="button" data-action="export-lr-csv" title="Xuất điểm Listening + Reading (kèm điểm từng Part) của các bài khớp bộ lọc ra file CSV — mỗi học viên 1 dòng">
+                                <i class="bi bi-filetype-csv"></i>Xuất CSV (Listening/Reading)
                             </button>
+                            <div class="btn-group">
+                                <button class="btn btn-outline-primary btn-xs" type="button" data-action="export-writing-word" title="Xuất bài Writing khớp bộ lọc — mỗi học viên 1 file Word, nén trong 1 file .zip">
+                                    <i class="bi bi-file-earmark-word"></i>Xuất Word (Writing)
+                                </button>
+                                <button type="button" class="btn btn-outline-primary btn-xs dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Kiểu xuất khác">
+                                    <span class="visually-hidden">Kiểu xuất khác</span>
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end small">
+                                    <li><a class="dropdown-item" href="#" data-action="export-writing-word"><i class="bi bi-files me-1"></i>Mỗi học viên 1 file (.zip)</a></li>
+                                    <li><a class="dropdown-item" href="#" data-action="export-writing-word-combined"><i class="bi bi-file-earmark-text me-1"></i>Gộp tất cả vào 1 file Word</a></li>
+                                </ul>
+                            </div>
                             <button class="btn btn-outline-secondary btn-xs" type="button" data-action="reload-submissions">
                                 <i class="bi bi-arrow-clockwise"></i>Tải lại
                             </button>
@@ -944,6 +956,10 @@
                         <select class="form-select" id="sub-class-select" style="max-width: 320px;" title="Lọc theo lớp học">
                             <option value="">Tất cả lớp</option>
                         </select>
+                        <div class="input-group" style="max-width: 230px;" title="Lọc theo ngày nộp bài">
+                            <span class="input-group-text" style="font-size: 0.8rem;"><i class="bi bi-calendar-event me-1"></i>Ngày nộp</span>
+                            <input type="date" class="form-control" id="sub-date-input" aria-label="Ngày nộp">
+                        </div>
                         <select class="form-select" id="sub-section-select" style="max-width: 170px;">
                             <option value="">Tất cả phần</option>
                             <option value="listening">Listening</option>

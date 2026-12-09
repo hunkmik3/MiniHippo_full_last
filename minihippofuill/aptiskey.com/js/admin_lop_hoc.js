@@ -3051,7 +3051,10 @@ async function openSubmissionDetailByIndex(idx) {
     const sections = [];
     // 1) Phần BTVN
     const btvnParts = [];
-    if (writingRow) btvnParts.push(buildWritingDetailHtml(writingRow));
+    if (writingRow) {
+        btvnParts.push(`<button type="button" class="btn btn-sm btn-outline-primary mb-2" onclick="exportBtvnWritingOne(${idx}, this)"><i class="bi bi-file-earmark-word me-1"></i>Tải file Word (Writing)</button>`);
+        btvnParts.push(buildWritingDetailHtml(writingRow));
+    }
     if (speakingRow) btvnParts.push(buildSpeakingDetailHtml(speakingRow));
     if (!writingRow && !speakingRow && homeworkRow) btvnParts.push(buildHomeworkResultDetailHtml(homeworkRow));
     if (!btvnParts.length) btvnParts.push('<div class="text-muted">Bài BTVN này chưa có dữ liệu chi tiết Writing/Speaking.</div>');
@@ -3106,6 +3109,114 @@ function exportSubmissionsCSV() {
     const csv = [header, ...rows].join('\n');
     const filename = `BTVN_export_${new Date().toISOString().split('T')[0]}.csv`;
     downloadFile(filename, '\uFEFF' + csv, 'text/csv;charset=utf-8');
+}
+
+/* \u2500\u2500 Xu\u1EA5t Word b\u00E0i Writing BTVN (js/docx_writer.js): m\u1ED7i h\u1ECDc vi\u00EAn 1 file, n\u00E9n .zip \u2500\u2500 */
+
+function btvnWritingRowOf(sub) {
+    return sub?._detailRows?.writing || (isWritingSubmissionRecord(sub) ? sub : null);
+}
+
+function btvnStudentOf(userId) {
+    return lopHocState.students.find((u) => String(u?.id || '') === String(userId || '')) || {};
+}
+
+function btvnWritingBlocks(row, sub) {
+    const user = btvnStudentOf(row.user_id);
+    const md = row.metadata || {};
+    const session = submissionSession(sub || row);
+    const items = flattenWritingAnswersFromMetadata(md)
+        .map((it) => ({ part: it.part, prompt: it.prompt, answer: it.answer, wc: it.wordCount }));
+    return window.DocxWriter.writingBlocks({
+        heading: `${user.full_name || user.account_code || 'H\u1ECDc vi\u00EAn'}${user.account_code ? ` \u2014 ${user.account_code}` : ''}`,
+        info: [
+            ['L\u1EDBp', classTitleById(submissionClassId(row)) || md.class_title || ''],
+            ['Bu\u1ED5i', session != null ? `Bu\u1ED5i ${session} \u2014 BTVN Writing` : 'BTVN Writing'],
+            ['Band', md.band && !/^pending$/i.test(md.band) ? md.band : (user.band || '')],
+            ['N\u1ED9p l\u00FAc', formatDatetime(row.submitted_at)]
+        ],
+        items,
+        note: md.admin_note || ''
+    });
+}
+
+function btvnWritingFileName(row, sub) {
+    const user = btvnStudentOf(row.user_id);
+    const session = submissionSession(sub || row);
+    const cls = classTitleById(submissionClassId(row));
+    const name = user.full_name || user.account_code || String(row.user_id || '').slice(0, 8);
+    return `${session != null ? `Bu\u1ED5i ${session} - ` : ''}${cls ? `${cls} - ` : ''}${name}${user.account_code ? ` (${user.account_code})` : ''}.docx`;
+}
+
+// B\u1EA3n \u0111\u1EA7y \u0111\u1EE7 theo l\u00F4 50 b\u00E0i (API gi\u1EDBi h\u1EA1n 50 id m\u1ED7i l\u1EA7n).
+async function fetchFullResultsChunked(rows) {
+    const map = new Map();
+    const ids = [...new Set(rows.filter((r) => r?.id).map((r) => r.id))];
+    for (let i = 0; i < ids.length; i += 50) {
+        const part = ids.slice(i, i + 50);
+        const data = await apiCall(`/api/practice_results/list?ids=${part.map(encodeURIComponent).join(',')}`);
+        (Array.isArray(data?.results) ? data.results : []).forEach((r) => map.set(r.id, r));
+    }
+    return map;
+}
+
+function setBtnBusy(btn, busy, html) {
+    if (!btn) return;
+    if (busy) {
+        btn.dataset.html = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${html || ''}`;
+    } else {
+        btn.disabled = false;
+        if (btn.dataset.html) btn.innerHTML = btn.dataset.html;
+    }
+}
+
+// M\u1ECDi b\u00E0i Writing BTVN kh\u1EDBp b\u1ED9 l\u1ECDc l\u1EDBp/bu\u1ED5i \u0111ang ch\u1ECDn \u2192 .zip (m\u1ED7i HV 1 file .docx; 1 b\u00E0i \u2192 t\u1EA3i th\u1EB3ng .docx).
+async function exportBtvnWritingWord(btn) {
+    if (!window.DocxWriter) return alert('Ch\u01B0a t\u1EA3i \u0111\u01B0\u1EE3c b\u1ED9 t\u1EA1o file Word \u2014 t\u1EA3i l\u1EA1i trang r\u1ED3i th\u1EED l\u1EA1i.');
+    const pairs = (lopHocState.submissions || [])
+        .map((sub) => ({ sub, row: btvnWritingRowOf(sub) }))
+        .filter((p) => p.row);
+    if (!pairs.length) return alert('Kh\u00F4ng c\u00F3 b\u00E0i Writing n\u00E0o kh\u1EDBp b\u1ED9 l\u1ECDc l\u1EDBp / bu\u1ED5i hi\u1EC7n t\u1EA1i.');
+    setBtnBusy(btn, true, `\u0110ang t\u1EA1o (${pairs.length} b\u00E0i)...`);
+    try {
+        const full = await fetchFullResultsChunked(pairs.map((p) => p.row));
+        const ready = pairs.map((p) => ({ sub: p.sub, row: full.get(p.row.id) || p.row }));
+        const sortKey = (p) => [submissionSession(p.sub) ?? 99, classTitleById(submissionClassId(p.row)), btvnStudentOf(p.row.user_id).full_name || ''].join('|');
+        ready.sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'vi', { numeric: true }));
+        if (ready.length === 1) {
+            const p = ready[0];
+            window.DocxWriter.download(window.DocxWriter.build(btvnWritingBlocks(p.row, p.sub)), `BTVN Writing - ${btvnWritingFileName(p.row, p.sub)}`);
+            return;
+        }
+        const classId = String(document.getElementById('sub-class-select')?.value || '').trim();
+        const sessionNum = String(document.getElementById('sub-session-select')?.value || '').trim();
+        const files = ready.map((p) => ({ name: btvnWritingFileName(p.row, p.sub), blob: window.DocxWriter.build(btvnWritingBlocks(p.row, p.sub)) }));
+        const zipName = `BTVN Writing - ${classId ? classTitleById(classId) || 'L\u1EDBp' : 'T\u1EA5t c\u1EA3 l\u1EDBp'} - ${sessionNum ? `Bu\u1ED5i ${sessionNum}` : 'T\u1EA5t c\u1EA3 bu\u1ED5i'} - ${new Date().toISOString().slice(0, 10)}.zip`;
+        window.DocxWriter.download(await window.DocxWriter.zip(files), zipName);
+    } catch (err) {
+        alert(`Kh\u00F4ng t\u1EA1o \u0111\u01B0\u1EE3c file Word: ${err?.message || err}`);
+    } finally {
+        setBtnBusy(btn, false);
+    }
+}
+
+// N\u00FAt "T\u1EA3i file Word" trong c\u1EEDa s\u1ED5 xem b\u00E0i (b\u00E0i Writing \u0111ang m\u1EDF).
+async function exportBtvnWritingOne(idx, btn) {
+    if (!window.DocxWriter) return alert('Ch\u01B0a t\u1EA3i \u0111\u01B0\u1EE3c b\u1ED9 t\u1EA1o file Word \u2014 t\u1EA3i l\u1EA1i trang r\u1ED3i th\u1EED l\u1EA1i.');
+    const sub = (lopHocState.submissions || [])[idx];
+    const summaryRow = sub ? btvnWritingRowOf(sub) : null;
+    if (!summaryRow) return;
+    setBtnBusy(btn, true, '\u0110ang t\u1EA1o...');
+    try {
+        const row = (await fetchFullResultsChunked([summaryRow])).get(summaryRow.id) || summaryRow;
+        window.DocxWriter.download(window.DocxWriter.build(btvnWritingBlocks(row, sub)), `BTVN Writing - ${btvnWritingFileName(row, sub)}`);
+    } catch (err) {
+        alert(`Kh\u00F4ng t\u1EA1o \u0111\u01B0\u1EE3c file Word: ${err?.message || err}`);
+    } finally {
+        setBtnBusy(btn, false);
+    }
 }
 
 // Export CSV k\u1EBFt qu\u1EA3 Key (\u0111ang l\u1ECDc) \u2014 c\u00F9ng m\u1EABu BTVN, th\u00EAm c\u1ED9t Bu\u1ED5i + Lo\u1EA1i Key.

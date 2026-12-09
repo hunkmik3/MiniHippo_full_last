@@ -1,5 +1,20 @@
 (function () {
     var query = new URLSearchParams(window.location.search);
+    // Link cũ BTVN Speaking theo buổi (?buoi=B1-6) → chuyển sang buoi_hoc.html, cùng giao diện
+    // với bản admin "Xem trước". Trang này giờ chỉ còn dùng cho bộ đề Ôn thi (?set=).
+    var redirectedToSession = (function redirectBuoiToSessionPage() {
+        var buoi = String(query.get('buoi') || '').toUpperCase();
+        var match = buoi.match(/^(B1|B2)-(\d+)$/);
+        if (!match) return false;
+        var target = new URLSearchParams({
+            band: (query.get('band') || match[1]).toUpperCase(),
+            session: query.get('session') || match[2]
+        });
+        if (query.get('classId')) target.set('classId', query.get('classId'));
+        window.location.replace('buoi_hoc.html?' + target.toString());
+        return true;
+    })();
+    if (redirectedToSession) return;
     var setId = query.get('set');
     var buoiId = query.get('buoi'); // e.g. "B2-5"
     var classId = query.get('classId') || '';

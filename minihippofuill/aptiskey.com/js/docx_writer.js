@@ -42,7 +42,7 @@
         return { time: time & 0xFFFF, day: day & 0xFFFF };
     }
 
-    function zipStore(files) {
+    function zipStore(files, mime = DOCX_MIME) {
         const encoder = new TextEncoder();
         const { time, day } = dosDateTime(new Date());
         const parts = [];
@@ -96,7 +96,7 @@
         end.setUint16(10, files.length, true);
         end.setUint32(12, centralSize, true);
         end.setUint32(16, offset, true);
-        return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: DOCX_MIME });
+        return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: mime });
     }
 
     /* ── XML ── */
@@ -226,8 +226,90 @@
         return cleaned || fallback;
     }
 
+    // Tên file trong .zip: bỏ dấu tiếng Việt. Nhiều trình giải nén (unzip trên macOS, WinRAR/7-Zip
+    // bản cũ, Windows 7) không đọc cờ UTF-8 của zip → tên có dấu thành ký tự lạ hoặc báo lỗi.
+    function asciiName(name) {
+        return String(name || '')
+            .normalize('NFD')
+            .replace(/[̀-ͯ]/g, '')
+            .replace(/đ/g, 'd')
+            .replace(/Đ/g, 'D')
+            .replace(/[^\x20-\x7E]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    // Nén nhiều file (VD mỗi học viên 1 file .docx) vào 1 file .zip.
+    //   files: [{ name: 'Tên file.docx', blob }] — tên được bỏ dấu; trùng tên thì tự thêm " (2)", " (3)"...
+    async function zip(files) {
+        const used = new Map();
+        const entries = [];
+        for (const file of files) {
+            const raw = asciiName(file.name) || 'file';
+            const dot = raw.lastIndexOf('.');
+            const base = safeFileName(dot > 0 ? raw.slice(0, dot) : raw, 'file');
+            const ext = dot > 0 ? raw.slice(dot) : '';
+            const key = (base + ext).toLowerCase();
+            const n = (used.get(key) || 0) + 1;
+            used.set(key, n);
+            const name = n > 1 ? `${base} (${n})${ext}` : `${base}${ext}`;
+            const data = file.blob ? new Uint8Array(await file.blob.arrayBuffer()) : file.data;
+            entries.push({ name, data });
+        }
+        return zipStore(entries, 'application/zip');
+    }
+
+    // Trang Word cho 1 bài Writing (dùng chung trang Bài test Aptis + BTVN Lớp học).
+    //   opts: { heading, info: [[nhãn, giá trị], ...], score: [[nhãn, giá trị], ...],
+    //           items: [{ part, prompt, answer, wc }], note }
+    function writingBlocks(opts = {}) {
+        const label = (text) => ({ text, bold: true });
+        const items = Array.isArray(opts.items) ? opts.items : [];
+        const totalWords = items.reduce((sum, it) => sum + (Number(it.wc) || 0), 0);
+        const blocks = [{ type: 'heading', level: 1, text: opts.heading || 'Bài Writing' }];
+        (opts.info || []).filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '').forEach(([k, v]) => {
+            blocks.push({ type: 'para', spacingAfter: 2, runs: [label(`${k}: `), { text: String(v) }] });
+        });
+        blocks.push({ type: 'para', spacingAfter: 2, runs: [label('Tổng số từ: '), { text: String(totalWords) }] });
+        const score = Array.isArray(opts.score) ? opts.score : [];
+        if (score.length) {
+            const runs = [];
+            score.forEach(([k, v], i) => {
+                if (i) runs.push({ text: '      ' });
+                runs.push(label(`${k}: `), { text: String(v || '..........') });
+            });
+            blocks.push({ type: 'para', spacingAfter: 6, runs });
+        }
+        if (!items.length) blocks.push({ type: 'para', runs: [{ text: '(Bài nộp không có dữ liệu bài viết.)', italic: true, color: '777777' }] });
+        let lastPart = null;
+        items.forEach((it) => {
+            if (it.part !== lastPart) {
+                const m = String(it.part || '').match(/(\d+)/);
+                blocks.push({ type: 'heading', level: 2, text: m ? `Part ${m[1]}` : String(it.part || 'Bài viết').toUpperCase() });
+                lastPart = it.part;
+            }
+            if (it.prompt) blocks.push({ type: 'para', spacingBefore: 4, spacingAfter: 2, runs: [{ text: String(it.prompt), italic: true, color: '555555', size: 11 }] });
+            const answer = String(it.answer || '');
+            blocks.push({
+                type: 'para',
+                spacingAfter: 8,
+                runs: [
+                    answer.trim() ? { text: answer } : { text: '(Không trả lời)', italic: true, color: '999999' },
+                    { text: `  (${Number(it.wc) || 0} từ)`, color: '888888', size: 10 }
+                ]
+            });
+        });
+        blocks.push({ type: 'para', spacingBefore: 12, spacingAfter: 4, runs: [label('Nhận xét của giáo viên:')] });
+        blocks.push({ type: 'para', runs: [{ text: opts.note ? String(opts.note) : '\n\n' }] });
+        return blocks;
+    }
+
     function download(blob, fileName) {
-        const name = safeFileName(String(fileName || '').replace(/\.docx$/i, ''), 'tai-lieu') + '.docx';
+        // Giữ đuôi .docx / .zip / .csv nếu có; không có thì mặc định .docx.
+        const raw = String(fileName || '');
+        const extMatch = raw.match(/\.(docx|zip|csv)$/i);
+        const ext = extMatch ? extMatch[0].toLowerCase() : '.docx';
+        const name = safeFileName(extMatch ? raw.slice(0, -ext.length) : raw, 'tai-lieu') + ext;
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -243,5 +325,5 @@
         return name;
     }
 
-    window.DocxWriter = { build, download, safeFileName, documentXml };
+    window.DocxWriter = { build, zip, writingBlocks, download, safeFileName, documentXml };
 })();

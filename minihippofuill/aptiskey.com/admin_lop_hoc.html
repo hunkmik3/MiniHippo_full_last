@@ -1427,6 +1427,10 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
                         <button class="btn btn-sm btn-outline-purple" onclick="exportSubmissionsCSV()" id="export-btn" disabled>
                             <i class="bi bi-file-earmark-spreadsheet me-1"></i>Export CSV
                         </button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="exportBtvnWritingWord(this)" id="export-word-btn"
+                            title="Xuất bài Writing BTVN theo lớp / buổi đang chọn — mỗi học viên 1 file Word, nén trong 1 file .zip">
+                            <i class="bi bi-file-earmark-word me-1"></i>Xuất Word (Writing)
+                        </button>
                     </div>
 
                     <!-- Submissions Table -->
@@ -1782,6 +1786,7 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
     </script>
 
     <!-- Module JS -->
+    <script src="js/docx_writer.js"></script>
     <script src="js/admin_lop_hoc.js"></script>
     <script src="js/copy_paste_guard.js"></script>
     <script src="js/rich_toolbar.js"></script>

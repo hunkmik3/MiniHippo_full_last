@@ -67,7 +67,7 @@
         editor: null,           // { id, kind, title, data, dirty }
         uploading: 0,
         saving: false,
-        subs: { testId: '', classId: '', section: '', status: '', search: '' },
+        subs: { testId: '', classId: '', date: '', section: '', status: '', search: '' },
         detail: null,           // bản đầy đủ đang mở trong modal
         detailSeq: 0
     };
@@ -1818,13 +1818,26 @@
         select.disabled = !counts.size && !none;
     }
 
-    // Bài nộp khớp bộ lọc hiện tại (dùng cho bảng và xuất Word).
+    // Ngày nộp theo giờ máy (YYYY-MM-DD) — so với ô lọc "Ngày nộp" (input type=date).
+    function localDateKey(value) {
+        const t = toTime(value);
+        if (t === null) return '';
+        const d = new Date(t);
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function matchesDateFilter(result, date) {
+        return !date || localDateKey(result?.submitted_at) === date;
+    }
+
+    // Bài nộp khớp bộ lọc hiện tại (dùng cho bảng và xuất Word / CSV).
     function filteredSubmissionRows({ ignoreSection = false } = {}) {
-        const { testId, classId, section, status, search } = state.subs;
+        const { testId, classId, date, section, status, search } = state.subs;
         const q = String(search || '').trim().toLowerCase();
         return state.results.filter((r) => {
             if (testIdOf(r) !== testId) return false;
             if (!matchesClassFilter(r, classId)) return false;
+            if (!matchesDateFilter(r, date)) return false;
             if (!ignoreSection && section && sectionOf(r) !== section) return false;
             if (status && gradeState(r) !== status) return false;
             if (q) {
@@ -1909,8 +1922,11 @@
         }
         const testRows = state.results.filter((r) => testIdOf(r) === testId);
         populateSubmissionClassSelect(testRows);
-        // Số liệu tóm tắt theo lớp đang lọc.
-        const all = testRows.filter((r) => matchesClassFilter(r, state.subs.classId));
+        // Nút xuất CSV Listening/Reading chỉ có ý nghĩa với TEST CUỐI KHÓA.
+        const csvBtn = document.querySelector('[data-action="export-lr-csv"]');
+        if (csvBtn) csvBtn.style.display = testKind(state.tests.find((t) => t.id === testId)) === 'final' ? '' : 'none';
+        // Số liệu tóm tắt theo lớp + ngày nộp đang lọc.
+        const all = testRows.filter((r) => matchesClassFilter(r, state.subs.classId) && matchesDateFilter(r, state.subs.date));
         if (summaryEl) {
             const students = new Set(all.map((r) => r.user_id)).size;
             const test = state.tests.find((t) => t.id === testId);
@@ -2192,61 +2208,46 @@
 
     /* ═══════════════ Xuất Word (Writing) ═══════════════ */
 
-    function partLabel(partKey) {
-        const m = String(partKey || '').match(/(\d+)/);
-        return m ? `Part ${m[1]}` : String(partKey || '').toUpperCase();
-    }
-
-    // Khối nội dung Word cho một bài Writing (xem js/docx_writer.js).
+    // Khối nội dung Word cho một bài Writing (khuôn chung: DocxWriter.writingBlocks).
     function writingDocBlocks(row, test) {
         const md = row.metadata || {};
         const u = userInfo(row.user_id);
         const cls = classOfResult(row);
-        const items = writingItems(md);
-        const totalWords = items.reduce((sum, it) => sum + it.wc, 0);
-        const label = (text) => ({ text, bold: true });
         const graded = Boolean(md.admin_graded_at);
         const band = realBand(md.band);
         const score = graded && row.total_score !== null && row.total_score !== undefined
             ? `${row.total_score}${row.max_score ? `/${row.max_score}` : ''}` : '';
-        const blocks = [
-            { type: 'heading', level: 1, text: `${u.name}${u.code ? ` — ${u.code}` : ''}` },
-            { type: 'para', spacingAfter: 2, runs: [label('Bài test: '), { text: `${test?.title || row.set_title || md.test_title || ''} · Writing` }] }
-        ];
-        if (cls) blocks.push({ type: 'para', spacingAfter: 2, runs: [label('Lớp: '), { text: classTitle(cls) }] });
-        blocks.push({
-            type: 'para',
-            spacingAfter: 2,
-            runs: [label('Nộp lúc: '), { text: formatDateTime(row.submitted_at) }, { text: '   ' }, label('Thời gian làm: '), { text: formatDuration(row.duration_seconds) }, { text: '   ' }, label('Tổng số từ: '), { text: String(totalWords) }]
+        return window.DocxWriter.writingBlocks({
+            heading: `${u.name}${u.code ? ` — ${u.code}` : ''}`,
+            info: [
+                ['Bài test', `${test?.title || row.set_title || md.test_title || ''} · Writing`],
+                ['Lớp', cls ? classTitle(cls) : ''],
+                ['Nộp lúc', formatDateTime(row.submitted_at)],
+                ['Thời gian làm', formatDuration(row.duration_seconds)]
+            ],
+            score: [['Band', graded && band ? band : ''], ['Điểm', score]],
+            items: writingItems(md),
+            note: md.admin_note || ''
         });
-        blocks.push({
-            type: 'para',
-            spacingAfter: 6,
-            runs: [label('Band: '), { text: graded && band ? band : '..........' }, { text: '      ' }, label('Điểm: '), { text: score || '..........' }]
-        });
-        if (!items.length) {
-            blocks.push({ type: 'para', runs: [{ text: '(Bài nộp không có dữ liệu bài viết.)', italic: true, color: '777777' }] });
-        }
-        let lastPart = null;
-        items.forEach((it) => {
-            if (it.part !== lastPart) {
-                blocks.push({ type: 'heading', level: 2, text: partLabel(it.part) });
-                lastPart = it.part;
-            }
-            if (it.prompt) blocks.push({ type: 'para', spacingBefore: 4, spacingAfter: 2, runs: [{ text: it.prompt, italic: true, color: '555555', size: 11 }] });
-            blocks.push({
-                type: 'para',
-                spacingAfter: 8,
-                runs: [
-                    it.answer.trim() ? { text: it.answer } : { text: '(Không trả lời)', italic: true, color: '999999' },
-                    { text: `  (${it.wc} từ)`, color: '888888', size: 10 }
-                ]
-            });
-        });
-        blocks.push({ type: 'para', spacingBefore: 12, spacingAfter: 4, runs: [label('Nhận xét của giáo viên:')] });
-        if (md.admin_note) blocks.push({ type: 'para', runs: [{ text: String(md.admin_note) }] });
-        else blocks.push({ type: 'para', runs: [{ text: '\n\n' }] });
-        return blocks;
+    }
+
+    // Tên file Word của 1 học viên (trong file .zip).
+    function writingFileName(row, test) {
+        const u = userInfo(row.user_id);
+        const cls = testKind(test) === 'final' ? classTitle(classOfResult(row)) : '';
+        return `${cls ? `${cls} - ` : ''}${u.name}${u.code ? ` (${u.code})` : ''}.docx`;
+    }
+
+    // Phần "lớp" trong tên file xuất (bỏ với TEST KHÓA ÔN — không chia lớp).
+    function exportClassPart(test) {
+        if (testKind(test) === 'onthi') return '';
+        const classId = state.subs.classId;
+        return ` - ${classId ? (classId === '__none' ? 'Chưa xác định lớp' : classTitle(classId)) : 'Tất cả lớp'}`;
+    }
+
+    function exportDatePart() {
+        const d = state.subs.date;
+        return d ? ` - nộp ${d.split('-').reverse().join('-')}` : '';
     }
 
     function fileDate(date = new Date()) {
@@ -2293,9 +2294,10 @@
         }
     }
 
-    // Xuất mọi bài Writing khớp bộ lọc hiện tại (bài test, lớp, trạng thái, tìm kiếm) vào
-    // một file Word — mỗi học viên một trang, sắp theo lớp rồi tên.
-    async function exportWritingWord(btn) {
+    // Xuất mọi bài Writing khớp bộ lọc hiện tại (bài test, lớp, ngày nộp, trạng thái, tìm kiếm).
+    //   mode 'zip' (mặc định): mỗi học viên 1 file .docx, nén chung 1 file .zip (1 bài → tải thẳng .docx).
+    //   mode 'combined': 1 file .docx, mỗi học viên 1 trang.
+    async function exportWritingWord(btn, mode = 'zip') {
         if (!window.DocxWriter) return alert('Chưa tải được bộ tạo file Word — tải lại trang rồi thử lại.');
         const testId = state.subs.testId;
         if (!testId) return alert('Chọn bài test trước.');
@@ -2309,20 +2311,85 @@
             if (!full.length) throw new Error('Không tải được bài nộp.');
             const sortKey = (r) => [classTitle(classOfResult(r)) || '~', userInfo(r.user_id).name].join('|');
             full.sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'vi', { numeric: true }));
-            const blocks = [];
-            full.forEach((row, i) => {
-                if (i) blocks.push({ type: 'pagebreak' });
-                blocks.push(...writingDocBlocks(row, test));
-            });
-            const classId = state.subs.classId;
-            const classPart = testKind(test) === 'onthi'
-                ? ''
-                : ` - ${classId ? (classId === '__none' ? 'Chưa xác định lớp' : classTitle(classId)) : 'Tất cả lớp'}`;
-            const blob = window.DocxWriter.build(blocks);
-            window.DocxWriter.download(blob, `Writing - ${test?.title || 'Bai test'}${classPart} - ${fileDate()}`);
+            const baseName = `Writing - ${test?.title || 'Bai test'}${exportClassPart(test)}${exportDatePart()} - ${fileDate()}`;
+            if (mode === 'combined') {
+                const blocks = [];
+                full.forEach((row, i) => {
+                    if (i) blocks.push({ type: 'pagebreak' });
+                    blocks.push(...writingDocBlocks(row, test));
+                });
+                window.DocxWriter.download(window.DocxWriter.build(blocks), `${baseName}.docx`);
+            } else if (full.length === 1) {
+                window.DocxWriter.download(window.DocxWriter.build(writingDocBlocks(full[0], test)), `Writing - ${writingFileName(full[0], test)}`);
+            } else {
+                const files = full.map((row) => ({ name: writingFileName(row, test), blob: window.DocxWriter.build(writingDocBlocks(row, test)) }));
+                window.DocxWriter.download(await window.DocxWriter.zip(files), `${baseName}.zip`);
+            }
             if (full.length < rows.length) alert(`Đã xuất ${full.length}/${rows.length} bài (một số bài không tải được).`);
         } catch (error) {
             alert(`Không tạo được file Word: ${error.message}`);
+        } finally {
+            setButtonBusy(btn, false);
+        }
+    }
+
+    /* ═══════════════ Xuất CSV (Listening / Reading) ═══════════════ */
+
+    function csvCell(value) {
+        const text = String(value ?? '');
+        return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    function partKeysOf(rows) {
+        const keys = new Set();
+        rows.forEach((r) => { if (isObj(r.part_scores)) Object.keys(r.part_scores).forEach((k) => keys.add(k)); });
+        return [...keys].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    }
+
+    // Kết quả Listening + Reading của bài test đang chọn (theo bộ lọc lớp, ngày nộp, trạng thái,
+    // tìm kiếm) → CSV, mỗi học viên 1 dòng: điểm tổng + điểm từng Part của 2 phần.
+    async function exportListeningReadingCsv(btn) {
+        const testId = state.subs.testId;
+        if (!testId) return alert('Chọn bài test trước.');
+        const test = state.tests.find((t) => t.id === testId);
+        if (testKind(test) !== 'final') return alert('TEST KHÓA ÔN không có phần Listening / Reading.');
+        const rows = filteredSubmissionRows({ ignoreSection: true }).filter((r) => ['listening', 'reading'].includes(sectionOf(r)));
+        if (!rows.length) return alert('Không có bài Listening / Reading nào khớp bộ lọc hiện tại.');
+        setButtonBusy(btn, true, 'Đang tạo...');
+        try {
+            if (!state.users) await loadUsers();
+            const full = await fetchFullResults(rows.map((r) => r.id));
+            const byUser = new Map();
+            full.forEach((r) => {
+                if (!byUser.has(r.user_id)) byUser.set(r.user_id, {});
+                const sec = sectionOf(r);
+                const cur = byUser.get(r.user_id)[sec];
+                if (!cur || String(r.submitted_at) > String(cur.submitted_at)) byUser.get(r.user_id)[sec] = r;
+            });
+            const lKeys = partKeysOf(full.filter((r) => sectionOf(r) === 'listening'));
+            const rKeys = partKeysOf(full.filter((r) => sectionOf(r) === 'reading'));
+            const partHead = (prefix, k) => `${prefix} ${k.replace(/^part\s*/i, 'Part ')}`;
+            const header = ['STT', 'Học viên', 'Mã HV', 'Email', 'Lớp',
+                'Listening điểm', 'Listening tổng', ...lKeys.map((k) => partHead('Listening', k)), 'Listening nộp lúc',
+                'Reading điểm', 'Reading tổng', ...rKeys.map((k) => partHead('Reading', k)), 'Reading nộp lúc',
+                'Tổng L+R'];
+            const sectionCells = (r, keys) => {
+                if (!r) return ['', '', ...keys.map(() => ''), ''];
+                const ps = isObj(r.part_scores) ? r.part_scores : {};
+                return [r.total_score ?? '', r.max_score ?? '', ...keys.map((k) => (ps[k] ? `${ps[k].score ?? 0}/${ps[k].total ?? 0}` : '')), formatDateTime(r.submitted_at)];
+            };
+            const people = [...byUser.entries()].map(([userId, secs]) => ({ userId, secs, u: userInfo(userId), cls: classTitle(classOfResult(secs.listening || secs.reading)) }))
+                .sort((a, b) => `${a.cls}|${a.u.name}`.localeCompare(`${b.cls}|${b.u.name}`, 'vi', { numeric: true }));
+            const lines = [header.map(csvCell).join(',')];
+            people.forEach((p, i) => {
+                const l = p.secs.listening, r = p.secs.reading;
+                const total = (l || r) ? (Number(l?.total_score) || 0) + (Number(r?.total_score) || 0) : '';
+                lines.push([i + 1, p.u.name, p.u.code, p.u.email, p.cls, ...sectionCells(l, lKeys), ...sectionCells(r, rKeys), total].map(csvCell).join(','));
+            });
+            const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+            window.DocxWriter.download(blob, `Ket qua Listening Reading - ${test?.title || 'Bai test'}${exportClassPart(test)}${exportDatePart()} - ${fileDate()}.csv`);
+        } catch (error) {
+            alert(`Không tạo được file CSV: ${error.message}`);
         } finally {
             setButtonBusy(btn, false);
         }
@@ -2381,7 +2448,13 @@
                 break;
             }
             case 'export-writing-word':
-                exportWritingWord(target);
+                exportWritingWord(document.querySelector('button[data-action="export-writing-word"]') || target, 'zip');
+                break;
+            case 'export-writing-word-combined':
+                exportWritingWord(document.querySelector('button[data-action="export-writing-word"]') || target, 'combined');
+                break;
+            case 'export-lr-csv':
+                exportListeningReadingCsv(target);
                 break;
             case 'export-writing-one':
                 exportOneWriting(id, target);
@@ -2527,6 +2600,11 @@
             renderSubmissions();
         });
         document.getElementById('sub-class-select')?.addEventListener('change', (e) => { state.subs.classId = e.target.value; renderSubmissions(); });
+        const dateInput = document.getElementById('sub-date-input');
+        ['change', 'input'].forEach((ev) => dateInput?.addEventListener(ev, (e) => {
+            state.subs.date = String(e.target.value || '');
+            renderSubmissions();
+        }));
         document.getElementById('sub-section-select')?.addEventListener('change', (e) => { state.subs.section = e.target.value; renderSubmissions(); });
         document.getElementById('sub-status-select')?.addEventListener('change', (e) => { state.subs.status = e.target.value; renderSubmissions(); });
         document.getElementById('sub-search-input')?.addEventListener('input', (e) => { state.subs.search = e.target.value; renderSubmissions(); });
