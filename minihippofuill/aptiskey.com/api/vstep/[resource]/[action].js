@@ -28,7 +28,7 @@ import updateStudent from '../../../server/api/vstep/students/update.js';
 import deleteStudent from '../../../server/api/vstep/students/delete.js';
 // Nhóm ôn khu Ôn thi: giao bộ đề + deadline theo từng nhóm.
 import {
-  listGroups, saveGroup, deleteGroup, updateMembers, assignContents, unassignContent
+  listGroups, saveGroup, deleteGroup, updateMembers, assignContents, unassignContent, groupProgress
 } from '../../../server/api/vstep/groups.js';
 // API HỌC THỬ VSTEP cho web bán khoá (chỉ đọc, chặn bằng API key).
 import demoVstepCatalog from '../../../server/api/demo/vstep_catalog.js';
@@ -69,7 +69,8 @@ const handlers = {
     delete: deleteGroup,
     members: updateMembers,
     assign: assignContents,
-    unassign: unassignContent
+    unassign: unassignContent,
+    progress: groupProgress
   },
   contents: {
     create: createContent,

@@ -48,7 +48,30 @@ function inFilter(column, ids) {
 
 // Cột close_at cần chạy SUPABASE_VSTEP_CLOSE_AT.sql. Chưa chạy SQL thì vẫn đọc
 // được lịch (không có "mở đến") thay vì làm hỏng cả trang của học viên.
-const ASSIGNMENT_BASE_COLUMNS = 'id,class_id,content_id,available_from,due_at,status';
+const ASSIGNMENT_BASE_COLUMNS = 'id,class_id,content_id,available_from,due_at,status,notes';
+
+// Tag bài học (khu Lớp học, feedback 19/12): Lesson 1–24 hoặc "Luyện tập thêm". Lưu ở
+// vstep_assignments.notes dạng "tag:lesson-5" | "tag:extra" (bài giao theo nhóm không
+// dùng notes vào việc khác) → không cần thêm cột.
+export const LESSON_TAG_MAX = 24;
+
+export function normalizeLessonTag(value) {
+  const v = String(value || '').trim().toLowerCase();
+  if (v === 'extra') return 'extra';
+  const m = v.match(/^lesson-(\d{1,2})$/);
+  return m && Number(m[1]) >= 1 && Number(m[1]) <= LESSON_TAG_MAX ? `lesson-${Number(m[1])}` : '';
+}
+
+export function lessonTagOf(notes) {
+  const m = String(notes || '').trim().match(/^tag:([a-z0-9-]+)$/i);
+  return m ? normalizeLessonTag(m[1]) : '';
+}
+
+export function lessonTagLabel(tag) {
+  if (tag === 'extra') return 'Luyện tập thêm';
+  const m = String(tag || '').match(/^lesson-(\d+)$/);
+  return m ? `Lesson ${m[1]}` : '';
+}
 let closeAtColumnMissing = false;
 
 export function isMissingCloseAtError(error) {
@@ -167,6 +190,8 @@ export function attachGroupAssignment(content, groupContext) {
       available_from: assignment.available_from || null,
       due_at: assignment.due_at || null,
       close_at: assignment.close_at || null,
+      tag: lessonTagOf(assignment.notes) || null,
+      tag_label: lessonTagLabel(lessonTagOf(assignment.notes)) || null,
       group_id: groupContext.group.id,
       group_title: groupContext.group.title || ''
     }

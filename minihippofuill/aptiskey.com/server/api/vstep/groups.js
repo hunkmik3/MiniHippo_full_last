@@ -4,9 +4,11 @@
 //   POST /api/vstep/groups/save               { id?, program, title, band, notes }
 //   POST /api/vstep/groups/delete             { id }
 //   POST /api/vstep/groups/members            { groupId, studentIds, action: 'add'|'remove' }
-//   POST /api/vstep/groups/assign             { groupId, contentIds, availableFrom, dueAt, closeAt, keepEmpty? }
+//   POST /api/vstep/groups/assign             { groupId, contentIds, availableFrom, dueAt, closeAt, keepEmpty?, tag? }
 //        keepEmpty = true (sửa hàng loạt): ô để trống giữ nguyên giá trị cũ của từng bài.
+//        tag (chỉ nhóm học): 'lesson-1'..'lesson-24' | 'extra' | '' (bỏ tag); không gửi = giữ tag cũ.
 //   POST /api/vstep/groups/unassign           { groupId, contentId | contentIds }
+//   GET  /api/vstep/groups/progress?groupId=  tiến độ từng học viên (tổng / đã làm / chưa làm / trễ deadline)
 import { parseJsonBody } from '../_utils/parseBody.js';
 import { verifyAdminRequest } from '../_utils/auth.js';
 import { deleteFrom, insertInto, selectFrom, updateTable, upsertInto } from '../_utils/supabase.js';
@@ -14,10 +16,12 @@ import { vstepSchemaErrorResponse } from './_utils.js';
 import {
   FLOW_BY_GROUP_KIND,
   GROUP_KIND_BY_PROGRAM,
+  LOPHOC_GROUP_KIND,
   addStudentsToGroup,
   findStudyGroup,
   groupKindOf,
   isMissingCloseAtError,
+  normalizeLessonTag,
   selectGroupAssignments
 } from './_onthi_groups.js';
 
@@ -201,6 +205,12 @@ export async function assignContents(req, res) {
       return badRequest(res, 'Ngày giờ không hợp lệ.');
     }
     const keepEmpty = body.keepEmpty === true;
+    // Tag bài học: chỉ nhóm học. undefined = không đổi tag cũ.
+    const isLophoc = groupKindOf(group) === LOPHOC_GROUP_KIND;
+    const tagGiven = isLophoc && body.tag !== undefined && body.tag !== null;
+    const tag = tagGiven ? normalizeLessonTag(body.tag) : '';
+    if (tagGiven && String(body.tag).trim() && !tag) return badRequest(res, 'Tag không hợp lệ (Lesson 1–24 hoặc Luyện tập thêm).');
+    const notesFor = (old) => (tagGiven ? (tag ? `tag:${tag}` : null) : (old?.notes ?? null));
 
     // Nhóm ôn chỉ nhận bộ đề Ôn thi, nhóm học chỉ nhận bài học Lớp học.
     const flow = FLOW_BY_GROUP_KIND[groupKindOf(group)];
@@ -238,7 +248,7 @@ export async function assignContents(req, res) {
     // loạt nhiều bài có lịch cũ khác nhau không vượt giới hạn 50 subrequest của Cloudflare.
     const updateRows = practiceIds.filter((cid) => existingByContent.has(cid)).map((cid) => {
       const old = existingByContent.get(cid);
-      return { id: old.id, class_id: group.id, content_id: cid, ...scheduleFor(old), status: 'active', updated_at: now };
+      return { id: old.id, class_id: group.id, content_id: cid, ...scheduleFor(old), notes: notesFor(old), status: 'active', updated_at: now };
     });
     const toInsert = practiceIds.filter((id) => !existingByContent.has(id));
     const withoutCloseAt = (row) => {
@@ -252,7 +262,7 @@ export async function assignContents(req, res) {
       }
       if (toInsert.length) {
         const sched = scheduleFor(null);
-        const row = { ...sched, status: 'active', updated_at: now, class_id: group.id, assigned_by: admin?.id || null };
+        const row = { ...sched, notes: notesFor(null), status: 'active', updated_at: now, class_id: group.id, assigned_by: admin?.id || null };
         await insertInto('vstep_assignments', toInsert.map((contentId) => ({
           ...(useCloseAt ? row : withoutCloseAt(row)),
           content_id: contentId
@@ -286,5 +296,90 @@ export async function unassignContent(req, res) {
       inFilter('content_id', contentIds)
     ]);
     return res.status(200).json({ success: true, removed: contentIds.length });
+  });
+}
+
+// Tiến độ từng học viên của 1 nhóm (admin, feedback 19/12) — cùng cách tính với trang
+// "Tiến độ học tập" của học viên (js/vstep_lessons.js):
+//   Đã làm       = có ít nhất 1 lần nộp ĐÚNG HẠN (tính vào % tiến độ)
+//   Trễ deadline = chỉ có lần nộp trễ, hoặc chưa nộp mà đã quá deadline (không tính vào %)
+//   Chưa làm     = chưa nộp, chưa tới deadline (hoặc bài không có deadline)
+// Nộp trễ: dấu metadata.assignment_submitted_overdue (bài Lớp học ghi lúc nộp); bài
+// không có dấu (Ôn thi) thì so giờ nộp với deadline hiện tại của bài.
+export async function groupProgress(req, res) {
+  return withAdmin(req, res, 'GET', async () => {
+    const group = await findGroup(req.query?.groupId);
+    if (!group) return res.status(404).json({ error: 'Không tìm thấy nhóm.' });
+    const [members, assignments] = await Promise.all([
+      selectFrom('vstep_class_students', {
+        columns: 'student_id,user_id',
+        filters: [{ column: 'class_id', value: group.id }, { column: 'status', value: 'active' }]
+      }),
+      selectGroupAssignments({
+        filters: [{ column: 'class_id', value: group.id }, { column: 'status', value: 'active' }]
+      })
+    ]);
+    const memberList = (Array.isArray(members) ? members : []).filter((m) => m.student_id);
+    const assignList = (Array.isArray(assignments) ? assignments : []).filter((a) => a.content_id);
+    const dueByContent = new Map(assignList.map((a) => [a.content_id, Date.parse(a.due_at || '')]));
+    const contentIds = [...dueByContent.keys()];
+    const userIds = [...new Set(memberList.map((m) => m.user_id).filter(Boolean))];
+    const studentIds = [...new Set(memberList.map((m) => m.student_id))];
+
+    // Chỉ cột nhẹ (không kéo đáp án / ghi âm), lần lượt từng trang 1000 dòng.
+    const results = [];
+    if (contentIds.length && memberList.length) {
+      const who = [
+        userIds.length ? `user_id.in.(${userIds.join(',')})` : '',
+        `student_id.in.(${studentIds.join(',')})`
+      ].filter(Boolean).join(',');
+      for (let page = 0; page < 20; page += 1) {
+        const rows = await selectFrom('vstep_results', {
+          columns: 'user_id,student_id,content_id,submitted_at,overdue:metadata->>assignment_submitted_overdue',
+          filters: [inFilter('content_id', contentIds)],
+          or: `(${who})`,
+          order: { column: 'submitted_at', asc: true },
+          limit: 1000,
+          offset: page * 1000
+        });
+        const list = Array.isArray(rows) ? rows : [];
+        results.push(...list);
+        if (list.length < 1000) break;
+      }
+    }
+
+    const studentOfUser = new Map(memberList.filter((m) => m.user_id).map((m) => [m.user_id, m.student_id]));
+    const memberStudentIds = new Set(studentIds);
+    const attempts = new Map(); // `${studentId}|${contentId}` → { onTime, any }
+    results.forEach((r) => {
+      const sid = (r.student_id && memberStudentIds.has(r.student_id)) ? r.student_id : studentOfUser.get(r.user_id);
+      if (!sid) return;
+      const due = dueByContent.get(r.content_id);
+      const submitted = Date.parse(r.submitted_at || '');
+      const late = r.overdue === 'true' || (r.overdue !== 'false' && Number.isFinite(due) && Number.isFinite(submitted) && submitted > due);
+      const key = `${sid}|${r.content_id}`;
+      const rec = attempts.get(key) || { onTime: false, any: false };
+      rec.any = true;
+      if (!late) rec.onTime = true;
+      attempts.set(key, rec);
+    });
+
+    const now = Date.now();
+    const students = {};
+    memberList.forEach((m) => {
+      const s = { total: assignList.length, done: 0, late_done: 0, overdue: 0, pending: 0 };
+      assignList.forEach((a) => {
+        const rec = attempts.get(`${m.student_id}|${a.content_id}`);
+        const due = dueByContent.get(a.content_id);
+        if (rec?.onTime) s.done += 1;
+        else if (rec?.any) s.late_done += 1;
+        else if (Number.isFinite(due) && due < now) s.overdue += 1;
+        else s.pending += 1;
+      });
+      s.late = s.late_done + s.overdue;
+      s.percent = s.total ? Math.round((s.done / s.total) * 100) : 0;
+      students[m.student_id] = s;
+    });
+    return res.status(200).json({ groupId: group.id, total: assignList.length, students });
   });
 }

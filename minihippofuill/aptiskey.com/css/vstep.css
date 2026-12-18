@@ -3047,6 +3047,9 @@ ins.vstep-ai-ins {
 .vstep-cell-title { font-weight: 600; }
 .vstep-cell-danger { color: #dc2626; font-weight: 700; }
 .vstep-start-link { color: #1b3faa; font-weight: 700; text-decoration: none; }
+.vstep-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.vstep-tag-lesson { background: #e0e9ff; color: #1b3faa; }
+.vstep-tag-extra { background: #dcfce7; color: #15803d; }
 .vstep-start-link:hover { text-decoration: underline; }
 
 /* Khung tiến độ luôn nền trắng (.vstep-onthi-dashboard) → KHÔNG đổi chữ sang màu sáng

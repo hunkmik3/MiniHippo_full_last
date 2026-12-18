@@ -93,13 +93,26 @@
         return { from: null, due: null, close: null };
     }
 
+    function contentIdOfResult(result) {
+        return result.content_id || result.metadata?.vstep_content_id || result.metadata?.vstep_set_id || '';
+    }
+
     function latestResultMap(results) {
         const map = new Map();
         (results || []).forEach(result => {
-            const contentId = result.content_id || result.metadata?.vstep_content_id || result.metadata?.vstep_set_id;
+            const contentId = contentIdOfResult(result);
             if (contentId && !map.has(contentId)) map.set(contentId, result);
         });
         return map;
+    }
+
+    // Bài có ít nhất 1 lần nộp ĐÚNG HẠN (làm lại sau deadline không làm mất "đúng hạn").
+    function onTimeContentIds(results) {
+        const ids = new Set();
+        (results || []).forEach(result => {
+            if (!result.metadata?.assignment_submitted_overdue) ids.add(contentIdOfResult(result));
+        });
+        return ids;
     }
 
     function isManualSkill(skill, result) {
@@ -113,7 +126,8 @@
         if (result.manual_score !== null && result.manual_score !== undefined) {
             return `${escapeHtml(String(Number(result.manual_score || 0)))} điểm`;
         }
-        if (isManualSkill(skill, result)) return '<span class="text-secondary">Chờ chấm</span>';
+        // Writing/Speaking chưa chấm: "-" (feedback 19/12: không hiện "Chờ chấm").
+        if (isManualSkill(skill, result)) return '<span class="text-secondary">-</span>';
         return escapeHtml(`${Number(result.total_score || 0)}/${Number(result.max_score || 0)}`);
     }
 
@@ -136,6 +150,7 @@
     function buildRows(sets, results) {
         const now = Date.now();
         const resultMap = latestResultMap(results);
+        const onTimeIds = onTimeContentIds(results);
         return sets.map(set => {
             const skill = skillOf(set);
             const sched = scheduleOf(set);
@@ -155,7 +170,9 @@
                 notOpenYet: opensAt !== null && now < opensAt,
                 closed: closeAt !== null && now > closeAt,
                 overdue: !done && dueAt !== null && now > dueAt,
-                lateDone: done && Boolean(result.metadata?.assignment_submitted_overdue)
+                // Chỉ có lần nộp trễ → "Đã làm (trễ)": không tính vào % tiến độ, đếm vào "Trễ deadline".
+                lateDone: done && !onTimeIds.has(set.id),
+                tagLabel: set.group_assignment?.tag_label || ''
             };
         }).sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999)
             || (toTime(a.sched.due) ?? Infinity) - (toTime(b.sched.due) ?? Infinity)
@@ -181,13 +198,14 @@
     }
 
     // Chỉ Tổng bài / Chưa làm / Trễ deadline (không hiện "Chưa đạt" — feedback 13/11).
+    // Feedback 19/12: "Trễ deadline" = nộp trễ + quá hạn chưa nộp; "Chưa làm" = chưa nộp, chưa quá hạn.
     function renderStats(rows) {
         const fill = (el, list) => {
             if (!el) return;
             el.innerHTML = [
                 statCard('TỔNG BÀI', list.length, false),
-                statCard('CHƯA LÀM', list.filter(r => !r.done).length, false),
-                statCard('TRỄ DEADLINE', list.filter(r => r.overdue).length, true)
+                statCard('CHƯA LÀM', list.filter(r => !r.done && !r.overdue).length, false),
+                statCard('TRỄ DEADLINE', list.filter(r => r.overdue || r.lateDone).length, true)
             ].join('');
         };
         // Bài cũ nhiều kỹ năng (full) tính vào L&R cho đủ tổng.
@@ -214,22 +232,36 @@
         return `<a class="vstep-start-link" href="${escapeHtml(examUrl(row.set, row.skill))}">${label}</a>${hint}`;
     }
 
+    function tagHtml(row) {
+        if (!row.tagLabel) return '<span class="text-secondary">-</span>';
+        const cls = row.tagLabel === 'Luyện tập thêm' ? 'vstep-tag-extra' : 'vstep-tag-lesson';
+        return `<span class="vstep-tag ${cls}">${escapeHtml(row.tagLabel)}</span>`;
+    }
+
+    // Lịch sử làm bài: mở trang Lịch sử, lọc các lần làm của bài này + mở sẵn bài gần nhất.
+    function historyHtml(row) {
+        if (!row.done) return '<span class="text-secondary">-</span>';
+        return `<a class="vstep-start-link" href="/vstep_history?content=${encodeURIComponent(row.set.id)}">Xem lại</a>`;
+    }
+
     function renderTable(rows, emptyText) {
         if (!refs.body) return;
         if (!rows.length) {
-            refs.body.innerHTML = `<tr><td colspan="8" class="text-center text-secondary py-3">${escapeHtml(emptyText)}</td></tr>`;
+            refs.body.innerHTML = `<tr><td colspan="10" class="text-center text-secondary py-3">${escapeHtml(emptyText)}</td></tr>`;
             return;
         }
         refs.body.innerHTML = rows.map((row, index) => `
             <tr>
                 <td>${row.order || index + 1}</td>
                 <td class="vstep-cell-title">${escapeHtml(row.set.title || 'Bài học VSTEP')}</td>
+                <td>${tagHtml(row)}</td>
                 <td>${escapeHtml(SKILL_LABELS[row.skill] || 'Nhiều kỹ năng')}</td>
                 <td>${escapeHtml(formatDateTime(row.sched.due))}</td>
                 <td>${statusHtml(row)}</td>
                 <td>${scoreHtml(row)}</td>
                 <td>${escapeHtml(tabExitText(row.result))}</td>
                 <td>${actionHtml(row)}</td>
+                <td>${historyHtml(row)}</td>
             </tr>
         `).join('');
     }
@@ -248,7 +280,7 @@
     async function load() {
         setState('Đang tải tiến độ, deadline và điểm đã nộp...');
         if (refs.body) {
-            refs.body.innerHTML = '<tr><td colspan="8" class="text-center text-secondary py-3">Đang tải dữ liệu lớp học...</td></tr>';
+            refs.body.innerHTML = '<tr><td colspan="10" class="text-center text-secondary py-3">Đang tải dữ liệu lớp học...</td></tr>';
         }
         try {
             const [list, mine] = await Promise.all([
@@ -259,7 +291,8 @@
             const adminView = Boolean(list.adminView);
             renderGroupInfo(group, adminView);
             const rows = buildRows(list.sets || [], mine.results || []);
-            renderProgress(rows.filter(r => r.done).length, rows.length);
+            // Tiến độ chỉ tính bài làm ĐÚNG HẠN (bài nộp trễ không tính — feedback 19/12).
+            renderProgress(rows.filter(r => r.done && !r.lateDone).length, rows.length);
             renderStats(rows);
 
             let emptyText = 'Chưa có bài học nào.';
@@ -275,7 +308,7 @@
         } catch (error) {
             setState(error.message);
             if (refs.body) {
-                refs.body.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3">${escapeHtml(error.message)}</td></tr>`;
+                refs.body.innerHTML = `<tr><td colspan="10" class="text-center text-danger py-3">${escapeHtml(error.message)}</td></tr>`;
             }
         }
     }

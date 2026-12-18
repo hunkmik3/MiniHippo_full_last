@@ -13,7 +13,35 @@
     };
     if (!refs.body) return;
 
-    const state = { results: [] };
+    // ?content=<id>: nút "Xem lại" ở trang Tiến độ học tập → chỉ hiện các lần làm của bài đó
+    // và mở sẵn phần coi lại của lần làm gần nhất.
+    const CONTENT_FILTER = (() => {
+        try { return String(new URLSearchParams(window.location.search).get('content') || '').trim(); } catch (_) { return ''; }
+    })();
+    const state = { results: [], autoOpened: false };
+
+    function contentIdOf(result) {
+        const md = result?.metadata || {};
+        return String(result?.content_id || md.vstep_content_id || md.vstep_set_id || '');
+    }
+
+    function renderContentBanner(rows) {
+        if (!CONTENT_FILTER) return;
+        const table = refs.body.closest('table');
+        const host = table?.parentElement;
+        if (!host) return;
+        let banner = document.getElementById('vstep-history-content-banner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'vstep-history-content-banner';
+            banner.className = 'alert alert-primary py-2 small d-flex flex-wrap align-items-center gap-2';
+            host.parentElement.insertBefore(banner, host);
+        }
+        const first = rows[0];
+        const title = first ? (first.content_title || first.metadata?.vstep_set_title || 'bài học') : 'bài học';
+        banner.innerHTML = `<i class="bi bi-clock-history"></i><span>Lịch sử làm bài: <strong>${escapeHtml(title)}</strong> — ${rows.length} lần làm.</span>`
+            + '<a href="/vstep_history" class="ms-auto">Xem lịch sử tất cả bài</a>';
+    }
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -98,6 +126,7 @@
         const flow = refs.flowFilter?.value || '';
         const status = refs.statusFilter?.value || '';
         return state.results.filter(r => {
+            if (CONTENT_FILTER && contentIdOf(r) !== CONTENT_FILTER) return false;
             if (flow && flowOf(r) !== flow) return false;
             if (status === 'on-time' && isOverdueSubmission(r)) return false;
             if (status === 'late' && !isOverdueSubmission(r)) return false;
@@ -107,6 +136,7 @@
 
     function render() {
         const rows = applyFilters();
+        renderContentBanner(rows);
         refs.total.textContent = String(rows.length);
         if (!rows.length) {
             refs.body.innerHTML = '';
@@ -618,6 +648,12 @@
                 new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime()
             );
             render();
+            // Đến từ nút "Xem lại": mở sẵn phần coi lại của lần làm gần nhất (1 lần).
+            if (CONTENT_FILTER && !state.autoOpened) {
+                state.autoOpened = true;
+                const latest = state.results.find(r => contentIdOf(r) === CONTENT_FILTER);
+                if (latest) openFullReview(latest.id);
+            }
         } catch (error) {
             refs.body.innerHTML = `<tr><td colspan="9" class="text-danger text-center py-3">${escapeHtml(error.message)}</td></tr>`;
             refs.empty.style.display = 'none';

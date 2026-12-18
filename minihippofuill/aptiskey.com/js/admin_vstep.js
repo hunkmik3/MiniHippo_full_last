@@ -42,6 +42,19 @@
     const G = GROUP_PROGRAM === 'lophoc'
         ? { noun: 'nhóm học', item: 'bài học', itemCap: 'Bài học', noGroupHint: 'HV chưa có nhóm học sẽ chưa thấy bài nào' }
         : { noun: 'nhóm ôn', item: 'bộ đề', itemCap: 'Bộ đề', noGroupHint: 'HV thấy mọi bộ đề, không có deadline' };
+    // Tag bài học (chỉ khu Lớp học): Lesson 1–24 + "Luyện tập thêm". Lưu ở
+    // vstep_assignments.notes dạng "tag:lesson-5" (xem server/api/vstep/_onthi_groups.js).
+    const LESSON_TAGS = GROUP_PROGRAM === 'lophoc'
+        ? [...Array.from({ length: 24 }, (_, i) => ({ value: `lesson-${i + 1}`, label: `Lesson ${i + 1}` })), { value: 'extra', label: 'Luyện tập thêm' }]
+        : [];
+    function lessonTagOfNotes(notes) {
+        const m = String(notes || '').trim().match(/^tag:([a-z0-9-]+)$/i);
+        const value = m ? m[1].toLowerCase() : '';
+        return LESSON_TAGS.some(t => t.value === value) ? value : '';
+    }
+    function lessonTagLabel(value) {
+        return LESSON_TAGS.find(t => t.value === value)?.label || '';
+    }
     const CONTENT_SKILL_LABELS = {
         full_test: 'Full 4 kỹ năng',
         listening: 'Listening',
@@ -111,6 +124,7 @@
         groups: [],
         groupMembers: [],
         groupAssignments: [],
+        groupProgress: {},          // groupId → { students: { studentId: {...} } } | { error }
         activeGroupId: '',
         groupEditingContentId: '',
         currentContentSkill: DEFAULT_CONTENT_SKILL
@@ -2883,6 +2897,8 @@
             state.groups = result.groups || [];
             state.groupMembers = result.members || [];
             state.groupAssignments = result.assignments || [];
+            // Thành viên / bài giao vừa tải lại → tiến độ cũ không còn đúng, tải lại khi vẽ.
+            state.groupProgress = {};
             if (!state.groups.some(g => g.id === state.activeGroupId)) {
                 state.activeGroupId = state.groups[0]?.id || '';
                 state.groupEditingContentId = '';
@@ -2933,6 +2949,7 @@
             from: val('#vstepGroupFrom'),
             due: val('#vstepGroupDue'),
             close: val('#vstepGroupClose'),
+            tag: detail.querySelector('#vstepGroupTag') ? val('#vstepGroupTag') : undefined,
             setSearch: val('[data-group-set-search]'),
             addSearch: val('[data-group-add-search]'),
             setChecks: checked('[data-group-set-check]'),
@@ -2949,6 +2966,7 @@
         setVal('#vstepGroupFrom', snap.from);
         setVal('#vstepGroupDue', snap.due);
         setVal('#vstepGroupClose', snap.close);
+        setVal('#vstepGroupTag', snap.tag);
         detail.querySelectorAll('[data-group-set-check]').forEach(cb => { cb.checked = snap.setChecks.includes(cb.value); });
         detail.querySelectorAll('[data-group-add-check]').forEach(cb => { cb.checked = snap.addChecks.includes(cb.value); });
         const details = detail.querySelector('details');
@@ -2959,6 +2977,47 @@
             el.value = value;
             el.dispatchEvent(new Event('input', { bubbles: true }));
         });
+    }
+
+    // Tiến độ từng học viên của nhóm (GET /api/vstep/groups/progress) — tải nền, vẽ lại khi xong.
+    const groupProgressLoading = new Set();
+    async function loadGroupProgress(groupId) {
+        if (!groupId || groupProgressLoading.has(groupId)) return;
+        groupProgressLoading.add(groupId);
+        try {
+            const data = await fetchJson(`/api/vstep/groups/progress?groupId=${encodeURIComponent(groupId)}`);
+            state.groupProgress[groupId] = { students: data.students || {}, total: data.total || 0 };
+        } catch (error) {
+            state.groupProgress[groupId] = { error: error.message || 'Không tải được tiến độ.' };
+        } finally {
+            groupProgressLoading.delete(groupId);
+        }
+        if (groupId === state.activeGroupId) renderGroups();
+    }
+
+    // Thanh tiến độ của 1 học viên: xanh = đã làm đúng hạn (tính %), đỏ = trễ deadline, xám = chưa làm.
+    function memberProgressHtml(groupId, studentId) {
+        const prog = state.groupProgress[groupId];
+        if (!prog) return '<span class="text-secondary small"><span class="spinner-border spinner-border-sm me-1"></span>Đang tải tiến độ…</span>';
+        if (prog.error) return `<span class="text-danger small">${escapeHtml(prog.error)}</span>`;
+        const s = prog.students?.[studentId];
+        if (!s || !s.total) return `<span class="text-secondary small">Chưa giao ${G.item} nào</span>`;
+        const pct = (n) => Math.round((n / s.total) * 1000) / 10;
+        const title = `Tổng ${s.total} · Đã làm đúng hạn ${s.done} · Chưa làm ${s.pending} · Trễ deadline ${s.late} (nộp trễ ${s.late_done}, quá hạn chưa nộp ${s.overdue})`;
+        return `
+            <div class="vstep-member-progress" title="${escapeHtml(title)}">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge text-bg-primary">${s.percent}%</span>
+                    <div class="progress flex-grow-1" style="height:8px;min-width:120px;">
+                        <div class="progress-bar bg-success" style="width:${pct(s.done)}%"></div>
+                        <div class="progress-bar bg-danger" style="width:${pct(s.late)}%"></div>
+                    </div>
+                </div>
+                <div class="small text-secondary mt-1 text-nowrap">
+                    Tổng <strong>${s.total}</strong> · Đã làm <strong class="text-success">${s.done}</strong>
+                    · Chưa làm <strong>${s.pending}</strong> · Trễ DL <strong class="text-danger">${s.late}</strong>
+                </div>
+            </div>`;
     }
 
     function renderGroups() {
@@ -2997,6 +3056,7 @@
             detail.innerHTML = `<div class="text-muted small">Chọn một ${G.noun}.</div>`;
             return;
         }
+        if (!state.groupProgress[group.id]) loadGroupProgress(group.id);
         const members = state.groupMembers.filter(m => m.class_id === group.id);
         const memberIds = new Set(members.map(m => String(m.student_id)));
         const students = members
@@ -3017,13 +3077,14 @@
                 <tr>
                     <td><span class="vstep-code-pill">${escapeHtml(user.account_code || user.username || '-')}</span></td>
                     <td>${escapeHtml(user.full_name || '-')}</td>
+                    <td style="min-width:260px;">${memberProgressHtml(group.id, user.id)}</td>
                     <td class="text-end">
                         <button type="button" class="btn btn-sm btn-outline-danger" data-group-remove-member="${escapeHtml(user.id)}" title="Bỏ khỏi nhóm">
                             <i class="bi bi-person-dash"></i>
                         </button>
                     </td>
                 </tr>`).join('')
-            : '<tr><td colspan="3" class="text-muted small">Chưa có học viên. Thêm ở bên dưới hoặc tick học viên trong bảng rồi bấm "Thêm vào nhóm".</td></tr>';
+            : '<tr><td colspan="4" class="text-muted small">Chưa có học viên. Thêm ở bên dưới hoặc tick học viên trong bảng rồi bấm "Thêm vào nhóm".</td></tr>';
 
         const candidates = state.users.filter(u => !memberIds.has(String(u.id)));
         const candidateList = candidates.map(user => {
@@ -3049,10 +3110,15 @@
                     const rowClass = String(a.content_id) === state.groupEditingContentId
                         ? ' class="table-warning"'
                         : (checked ? ' class="table-primary"' : '');
+                    const tagLabel = lessonTagLabel(lessonTagOfNotes(a.notes));
+                    const tagCell = LESSON_TAGS.length
+                        ? `<td class="small text-nowrap">${tagLabel ? `<span class="badge ${tagLabel === 'Luyện tập thêm' ? 'text-bg-success' : 'text-bg-primary'}">${escapeHtml(tagLabel)}</span>` : '<span class="text-secondary">—</span>'}</td>`
+                        : '';
                     return `
                     <tr${rowClass}>
                         <td><input type="checkbox" class="form-check-input m-0" data-group-assigned-check value="${escapeHtml(a.content_id)}"${checked ? ' checked' : ''} aria-label="Chọn"></td>
                         <td class="fw-semibold">${escapeHtml(set?.title || `${G.itemCap} đã xoá`)}</td>
+                        ${tagCell}
                         <td class="small text-secondary">${escapeHtml(set ? setLabel(set) : '')}</td>
                         <td class="small text-nowrap">${escapeHtml(formatGroupTime(a.available_from))}</td>
                         <td class="small text-nowrap${overdue ? ' text-danger fw-semibold' : ''}">${escapeHtml(formatGroupTime(a.due_at))}</td>
@@ -3067,7 +3133,7 @@
                         </td>
                     </tr>`;
                 }).join('')
-            : `<tr><td colspan="7" class="text-muted small">Chưa giao ${G.item} nào — HV của nhóm sẽ chưa thấy bài.</td></tr>`;
+            : `<tr><td colspan="${LESSON_TAGS.length ? 8 : 7}" class="text-muted small">Chưa giao ${G.item} nào — HV của nhóm sẽ chưa thấy bài.</td></tr>`;
         const allChecked = assignments.length > 0 && assignments.every(a => groupSelectedContentIds.has(String(a.content_id)));
 
         const pickable = groupPracticeSets()
@@ -3083,6 +3149,18 @@
                 : `<div class="text-warning small">Chưa có ${G.item} nào. Tạo ở mục ${G.itemCap} rồi quay lại giao.</div>`);
 
         const editingSet = editing ? setsById.get(String(editing.content_id)) : null;
+        // Ô Tag (chỉ nhóm học): sửa hàng loạt mặc định "Giữ nguyên"; sửa 1 bài chọn sẵn tag hiện có.
+        const dateCol = LESSON_TAGS.length ? 'col-sm-6 col-lg-3' : 'col-sm-4';
+        const editingTag = editing ? lessonTagOfNotes(editing.notes) : '';
+        const tagSelectHtml = LESSON_TAGS.length ? `
+                            <div class="${dateCol}">
+                                <label class="form-label small mb-1" for="vstepGroupTag">Tag</label>
+                                <select class="form-select form-select-sm" id="vstepGroupTag">
+                                    ${bulkEditing ? '<option value="__keep" selected>Giữ nguyên tag</option>' : ''}
+                                    <option value=""${!bulkEditing && !editingTag ? ' selected' : ''}>Không gắn tag</option>
+                                    ${LESSON_TAGS.map(t => `<option value="${t.value}"${editingTag === t.value ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
+                                </select>
+                            </div>` : '';
         detail.innerHTML = `
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                 <div>
@@ -3122,7 +3200,7 @@
                         <table class="table table-sm align-middle mb-2">
                             <thead><tr>
                                 <th style="width:28px;"><input type="checkbox" class="form-check-input m-0" data-group-assigned-all${allChecked ? ' checked' : ''} title="Chọn tất cả" aria-label="Chọn tất cả"></th>
-                                <th>${G.itemCap}</th><th>Loại</th><th>Mở từ</th><th>Deadline</th><th title="Sau deadline vẫn cho làm (trễ) tới lúc này">Mở đến</th><th></th>
+                                <th>${G.itemCap}</th>${LESSON_TAGS.length ? '<th>Tag</th>' : ''}<th>Loại</th><th>Mở từ</th><th>Deadline</th><th title="Sau deadline vẫn cho làm (trễ) tới lúc này">Mở đến</th><th></th>
                             </tr></thead>
                             <tbody>${assignmentRows}</tbody>
                         </table>
@@ -3137,18 +3215,19 @@
                             <input type="search" class="form-control form-control-sm mb-2" data-no-rich data-group-set-search placeholder="Tìm ${G.item}">
                             <div style="max-height:200px;overflow-y:auto;" class="mb-2">${setChecklist}</div>`}
                         <div class="row g-2 align-items-end">
-                            <div class="col-sm-4">
+                            <div class="${dateCol}">
                                 <label class="form-label small mb-1" for="vstepGroupFrom">Mở từ</label>
                                 <input type="datetime-local" class="form-control form-control-sm" id="vstepGroupFrom" value="${escapeHtml(editing ? toDateTimeLocalValue(editing.available_from) : '')}">
                             </div>
-                            <div class="col-sm-4">
+                            <div class="${dateCol}">
                                 <label class="form-label small mb-1" for="vstepGroupDue">Deadline</label>
                                 <input type="datetime-local" class="form-control form-control-sm" id="vstepGroupDue" value="${escapeHtml(editing ? toDateTimeLocalValue(editing.due_at) : '')}">
                             </div>
-                            <div class="col-sm-4">
+                            <div class="${dateCol}">
                                 <label class="form-label small mb-1" for="vstepGroupClose">Mở đến (làm trễ)</label>
                                 <input type="datetime-local" class="form-control form-control-sm" id="vstepGroupClose" value="${escapeHtml(editing ? toDateTimeLocalValue(editing.close_at) : '')}">
                             </div>
+                            ${tagSelectHtml}
                         </div>
                         <div class="vstep-help mt-1">${bulkEditing
                             ? 'Chỉ nhập ô cần đổi — ô để trống giữ nguyên lịch cũ của từng bài.'
@@ -3340,9 +3419,12 @@
                 const availableFrom = dateTimeValue('vstepGroupFrom') || null;
                 const dueAt = dateTimeValue('vstepGroupDue') || null;
                 const closeAt = dateTimeValue('vstepGroupClose') || null;
+                // Tag (nhóm học): "__keep" = giữ nguyên tag cũ (không gửi).
+                const tagEl = panel.querySelector('#vstepGroupTag');
+                const tagValue = tagEl && tagEl.value !== '__keep' ? tagEl.value : undefined;
                 if (bulk) {
-                    if (!availableFrom && !dueAt && !closeAt) {
-                        setGroupAlert('Nhập ít nhất 1 ô (Mở từ / Deadline / Mở đến) cần đổi cho các bài đã chọn.', 'warning');
+                    if (!availableFrom && !dueAt && !closeAt && tagValue === undefined) {
+                        setGroupAlert('Nhập ít nhất 1 ô (Mở từ / Deadline / Mở đến / Tag) cần đổi cho các bài đã chọn.', 'warning');
                         return;
                     }
                 } else if (!dueAt && !window.confirm(`Chưa nhập deadline. Vẫn giao ${G.item} không có deadline?`)) {
@@ -3350,7 +3432,7 @@
                 }
                 const editingNow = Boolean(state.groupEditingContentId);
                 const result = await runGroupAction(
-                    () => postGroupApi('assign', { groupId: group.id, contentIds, availableFrom, dueAt, closeAt, keepEmpty: bulk }),
+                    () => postGroupApi('assign', { groupId: group.id, contentIds, availableFrom, dueAt, closeAt, keepEmpty: bulk, ...(tagValue !== undefined ? { tag: tagValue } : {}) }),
                     (r) => bulk
                         ? `Đã sửa lịch ${contentIds.length} ${G.item}.`
                         : editingNow ? `Đã lưu lịch ${G.item}.` : `Đã giao ${r?.assigned || 0} ${G.item} cho nhóm "${group.title}".`

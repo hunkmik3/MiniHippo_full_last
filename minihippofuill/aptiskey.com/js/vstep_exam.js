@@ -1937,7 +1937,7 @@
                         <button type="button" class="btn btn-outline-primary btn-sm mt-2" id="vstepShowReviewBtn">
                             <i class="bi bi-journal-check me-1"></i>Xem đáp án & giải thích
                         </button>
-                    ` : '<div class="vstep-score-label">Bài Writing/Speaking sẽ được giáo viên chấm và trả điểm sau.</div>'}
+                    ` : ''}
                 </div>
             `;
             document.getElementById('vstepShowReviewBtn')?.addEventListener('click', () => {
