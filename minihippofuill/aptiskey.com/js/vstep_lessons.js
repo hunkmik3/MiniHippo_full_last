@@ -97,11 +97,17 @@
         return result.content_id || result.metadata?.vstep_content_id || result.metadata?.vstep_set_id || '';
     }
 
-    function latestResultMap(results) {
+    // Feedback 22/12: bảng chỉ ghi nhận điểm LẦN LÀM ĐẦU TIÊN; các lần làm lại
+    // chỉ xem trong Lịch sử làm bài, không đổi điểm ở bảng.
+    function firstResultMap(results) {
         const map = new Map();
         (results || []).forEach(result => {
             const contentId = contentIdOfResult(result);
-            if (contentId && !map.has(contentId)) map.set(contentId, result);
+            if (!contentId) return;
+            const prev = map.get(contentId);
+            if (!prev || (toTime(result.submitted_at) ?? Infinity) < (toTime(prev.submitted_at) ?? Infinity)) {
+                map.set(contentId, result);
+            }
         });
         return map;
     }
@@ -149,7 +155,7 @@
 
     function buildRows(sets, results) {
         const now = Date.now();
-        const resultMap = latestResultMap(results);
+        const resultMap = firstResultMap(results);
         const onTimeIds = onTimeContentIds(results);
         return sets.map(set => {
             const skill = skillOf(set);

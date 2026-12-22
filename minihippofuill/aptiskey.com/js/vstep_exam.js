@@ -148,6 +148,8 @@
     function allowFormatting(escaped) {
         return String(escaped || '')
             .replace(/&lt;(\/?)(b|i|u|s|strong|em)&gt;/gi, '<$1$2>')
+            // thẻ mở có thuộc tính (vd <b style="font-size: 1rem;"> dán từ Word) → bỏ thuộc tính
+            .replace(/&lt;(b|i|u|s|strong|em)\s(?:(?!&gt;)[^<])*&gt;/gi, '<$1>')
             // gỡ thẻ định dạng rỗng: <b></b>, <b> </b>, <b>\n</b>, <b><br></b>...
             .replace(/<(b|i|u|s|strong|em)>(?:\s|<br\s*\/?>)*<\/\1>/gi, '');
     }
