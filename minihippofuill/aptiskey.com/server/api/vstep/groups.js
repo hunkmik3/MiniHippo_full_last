@@ -21,6 +21,7 @@ import {
   findStudyGroup,
   groupKindOf,
   isMissingCloseAtError,
+  lessonTagOf,
   normalizeLessonTag,
   selectGroupAssignments
 } from './_onthi_groups.js';
@@ -306,6 +307,7 @@ export async function unassignContent(req, res) {
 //   Chưa làm     = chưa nộp, chưa tới deadline (hoặc bài không có deadline)
 // Nộp trễ: dấu metadata.assignment_submitted_overdue (bài Lớp học ghi lúc nộp); bài
 // không có dấu (Ôn thi) thì so giờ nộp với deadline hiện tại của bài.
+// Bài tag "Luyện tập thêm" KHÔNG tính vào tiến độ (feedback 24/12) → đếm riêng extra_total/extra_done.
 export async function groupProgress(req, res) {
   return withAdmin(req, res, 'GET', async () => {
     const group = await findGroup(req.query?.groupId);
@@ -320,8 +322,11 @@ export async function groupProgress(req, res) {
       })
     ]);
     const memberList = (Array.isArray(members) ? members : []).filter((m) => m.student_id);
-    const assignList = (Array.isArray(assignments) ? assignments : []).filter((a) => a.content_id);
-    const dueByContent = new Map(assignList.map((a) => [a.content_id, Date.parse(a.due_at || '')]));
+    const allAssign = (Array.isArray(assignments) ? assignments : []).filter((a) => a.content_id);
+    const isExtra = (a) => lessonTagOf(a.notes) === 'extra';
+    const assignList = allAssign.filter((a) => !isExtra(a));
+    const extraList = allAssign.filter(isExtra);
+    const dueByContent = new Map(allAssign.map((a) => [a.content_id, Date.parse(a.due_at || '')]));
     const contentIds = [...dueByContent.keys()];
     const userIds = [...new Set(memberList.map((m) => m.user_id).filter(Boolean))];
     const studentIds = [...new Set(memberList.map((m) => m.student_id))];
@@ -378,8 +383,10 @@ export async function groupProgress(req, res) {
       });
       s.late = s.late_done + s.overdue;
       s.percent = s.total ? Math.round((s.done / s.total) * 100) : 0;
+      s.extra_total = extraList.length;
+      s.extra_done = extraList.filter((a) => attempts.get(`${m.student_id}|${a.content_id}`)?.any).length;
       students[m.student_id] = s;
     });
-    return res.status(200).json({ groupId: group.id, total: assignList.length, students });
+    return res.status(200).json({ groupId: group.id, total: assignList.length, extraTotal: extraList.length, students });
   });
 }

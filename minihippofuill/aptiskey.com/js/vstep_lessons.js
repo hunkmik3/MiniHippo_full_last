@@ -79,11 +79,6 @@
         return 'full';
     }
 
-    function orderOf(set) {
-        const order = Number(set?.data?.onthi?.order);
-        return Number.isFinite(order) && order > 0 ? order : null;
-    }
-
     // Lịch của bài: nhóm học (group_assignment) hoặc bài giao riêng (assignment, luồng cũ).
     function scheduleOf(set) {
         const ga = set.group_assignment || null;
@@ -169,7 +164,6 @@
                 set,
                 skill,
                 track: trackOf(skill),
-                order: orderOf(set),
                 sched,
                 result,
                 done,
@@ -178,11 +172,26 @@
                 overdue: !done && dueAt !== null && now > dueAt,
                 // Chỉ có lần nộp trễ → "Đã làm (trễ)": không tính vào % tiến độ, đếm vào "Trễ deadline".
                 lateDone: done && !onTimeIds.has(set.id),
-                tagLabel: set.group_assignment?.tag_label || ''
+                tag: set.group_assignment?.tag || '',
+                tagLabel: set.group_assignment?.tag_label || '',
+                // "Luyện tập thêm" không tính vào % tiến độ (feedback 24/12).
+                extra: set.group_assignment?.tag === 'extra'
             };
-        }).sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999)
-            || (toTime(a.sched.due) ?? Infinity) - (toTime(b.sched.due) ?? Infinity)
+        }).sort((a, b) => compareByDeadline(a, b, now)
             || String(a.set.title || '').localeCompare(String(b.set.title || ''), 'vi', { numeric: true }));
+    }
+
+    // Feedback 24/12: deadline gần nhất (so với hiện tại) lên đầu; bài không có deadline
+    // ở giữa; bài đã qua deadline xuống dưới (qua gần nhất trước).
+    function compareByDeadline(a, b, now) {
+        const rank = (row) => {
+            const due = toTime(row.sched.due);
+            if (due === null) return [1, 0];
+            return due >= now ? [0, due] : [2, -due];
+        };
+        const [ga, ka] = rank(a);
+        const [gb, kb] = rank(b);
+        return ga - gb || ka - kb;
     }
 
     function renderProgress(doneCount, totalCount) {
@@ -238,9 +247,11 @@
         return `<a class="vstep-start-link" href="${escapeHtml(examUrl(row.set, row.skill))}">${label}</a>${hint}`;
     }
 
+    // Mỗi Lesson 1 màu riêng (css/vstep.css .vstep-tag-l1..l24), "Luyện tập thêm" xanh lá.
     function tagHtml(row) {
         if (!row.tagLabel) return '<span class="text-secondary">-</span>';
-        const cls = row.tagLabel === 'Luyện tập thêm' ? 'vstep-tag-extra' : 'vstep-tag-lesson';
+        const lesson = /^lesson-(\d+)$/.exec(row.tag || '');
+        const cls = row.extra ? 'vstep-tag-extra' : (lesson ? `vstep-tag-l${lesson[1]}` : 'vstep-tag-lesson');
         return `<span class="vstep-tag ${cls}">${escapeHtml(row.tagLabel)}</span>`;
     }
 
@@ -258,7 +269,7 @@
         }
         refs.body.innerHTML = rows.map((row, index) => `
             <tr>
-                <td>${row.order || index + 1}</td>
+                <td>${index + 1}</td>
                 <td class="vstep-cell-title">${escapeHtml(row.set.title || 'Bài học VSTEP')}</td>
                 <td>${tagHtml(row)}</td>
                 <td>${escapeHtml(SKILL_LABELS[row.skill] || 'Nhiều kỹ năng')}</td>
@@ -298,7 +309,9 @@
             renderGroupInfo(group, adminView);
             const rows = buildRows(list.sets || [], mine.results || []);
             // Tiến độ chỉ tính bài làm ĐÚNG HẠN (bài nộp trễ không tính — feedback 19/12).
-            renderProgress(rows.filter(r => r.done && !r.lateDone).length, rows.length);
+            // Bài tag "Luyện tập thêm" không tính vào tiến độ (feedback 24/12).
+            const progressRows = rows.filter(r => !r.extra);
+            renderProgress(progressRows.filter(r => r.done && !r.lateDone).length, progressRows.length);
             renderStats(rows);
 
             let emptyText = 'Chưa có bài học nào.';

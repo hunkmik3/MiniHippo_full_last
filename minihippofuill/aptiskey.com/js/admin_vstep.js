@@ -55,6 +55,13 @@
     function lessonTagLabel(value) {
         return LESSON_TAGS.find(t => t.value === value)?.label || '';
     }
+    // Mỗi Lesson 1 màu riêng (css/vstep.css .vstep-tag-l1..l24), "Luyện tập thêm" xanh lá.
+    function lessonTagBadge(value) {
+        const label = lessonTagLabel(value);
+        if (!label) return '';
+        const cls = value === 'extra' ? 'vstep-tag-extra' : `vstep-tag-l${value.replace('lesson-', '')}`;
+        return `<span class="vstep-tag ${cls}">${escapeHtml(label)}</span>`;
+    }
     const CONTENT_SKILL_LABELS = {
         full_test: 'Full 4 kỹ năng',
         listening: 'Listening',
@@ -3001,9 +3008,14 @@
         if (!prog) return '<span class="text-secondary small"><span class="spinner-border spinner-border-sm me-1"></span>Đang tải tiến độ…</span>';
         if (prog.error) return `<span class="text-danger small">${escapeHtml(prog.error)}</span>`;
         const s = prog.students?.[studentId];
-        if (!s || !s.total) return `<span class="text-secondary small">Chưa giao ${G.item} nào</span>`;
-        const pct = (n) => Math.round((n / s.total) * 1000) / 10;
-        const title = `Tổng ${s.total} · Đã làm đúng hạn ${s.done} · Chưa làm ${s.pending} · Trễ deadline ${s.late} (nộp trễ ${s.late_done}, quá hạn chưa nộp ${s.overdue})`;
+        if (!s || (!s.total && !s.extra_total)) return `<span class="text-secondary small">Chưa giao ${G.item} nào</span>`;
+        const pct = (n) => (s.total ? Math.round((n / s.total) * 1000) / 10 : 0);
+        // Bài "Luyện tập thêm" không tính vào tiến độ (feedback 24/12) — chỉ hiện số đã làm.
+        const extraHtml = s.extra_total
+            ? ` · <span class="vstep-tag vstep-tag-extra">Luyện tập thêm ${s.extra_done}/${s.extra_total}</span>`
+            : '';
+        const title = `Tổng ${s.total} · Đã làm đúng hạn ${s.done} · Chưa làm ${s.pending} · Trễ deadline ${s.late} (nộp trễ ${s.late_done}, quá hạn chưa nộp ${s.overdue})`
+            + (s.extra_total ? ` · Luyện tập thêm (không tính tiến độ): đã làm ${s.extra_done}/${s.extra_total}` : '');
         return `
             <div class="vstep-member-progress" title="${escapeHtml(title)}">
                 <div class="d-flex align-items-center gap-2">
@@ -3015,7 +3027,7 @@
                 </div>
                 <div class="small text-secondary mt-1 text-nowrap">
                     Tổng <strong>${s.total}</strong> · Đã làm <strong class="text-success">${s.done}</strong>
-                    · Chưa làm <strong>${s.pending}</strong> · Trễ DL <strong class="text-danger">${s.late}</strong>
+                    · Chưa làm <strong>${s.pending}</strong> · Trễ DL <strong class="text-danger">${s.late}</strong>${extraHtml}
                 </div>
             </div>`;
     }
@@ -3110,9 +3122,9 @@
                     const rowClass = String(a.content_id) === state.groupEditingContentId
                         ? ' class="table-warning"'
                         : (checked ? ' class="table-primary"' : '');
-                    const tagLabel = lessonTagLabel(lessonTagOfNotes(a.notes));
+                    const tagBadge = lessonTagBadge(lessonTagOfNotes(a.notes));
                     const tagCell = LESSON_TAGS.length
-                        ? `<td class="small text-nowrap">${tagLabel ? `<span class="badge ${tagLabel === 'Luyện tập thêm' ? 'text-bg-success' : 'text-bg-primary'}">${escapeHtml(tagLabel)}</span>` : '<span class="text-secondary">—</span>'}</td>`
+                        ? `<td class="small text-nowrap">${tagBadge || '<span class="text-secondary">—</span>'}</td>`
                         : '';
                     return `
                     <tr${rowClass}>

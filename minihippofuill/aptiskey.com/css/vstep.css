@@ -3056,8 +3056,52 @@ ins.vstep-ai-ins {
 .vstep-start-link { color: #1b3faa; font-weight: 700; text-decoration: none; }
 .vstep-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
 .vstep-tag-lesson { background: #e0e9ff; color: #1b3faa; }
-.vstep-tag-extra { background: #dcfce7; color: #15803d; }
+/* Feedback 24/12: mỗi Lesson 1 màu riêng. Lesson 1–12: nền nhạt chữ đậm; Lesson 13–24:
+   cùng 12 họ màu nhưng nền đậm chữ trắng. "Luyện tập thêm" giữ xanh lá (không Lesson nào dùng). */
+.vstep-tag-l1 { background: #dbeafe; color: #1e40af; }
+.vstep-tag-l2 { background: #fee2e2; color: #991b1b; }
+.vstep-tag-l3 { background: #ede9fe; color: #5b21b6; }
+.vstep-tag-l4 { background: #ffedd5; color: #9a3412; }
+.vstep-tag-l5 { background: #cffafe; color: #155e75; }
+.vstep-tag-l6 { background: #fce7f3; color: #9d174d; }
+.vstep-tag-l7 { background: #fef3c7; color: #92400e; }
+.vstep-tag-l8 { background: #e0e7ff; color: #3730a3; }
+.vstep-tag-l9 { background: #ccfbf1; color: #115e59; }
+.vstep-tag-l10 { background: #ffe4e6; color: #9f1239; }
+.vstep-tag-l11 { background: #fae8ff; color: #86198f; }
+.vstep-tag-l12 { background: #e0f2fe; color: #075985; }
+.vstep-tag-l13 { background: #2563eb; color: #fff; }
+.vstep-tag-l14 { background: #dc2626; color: #fff; }
+.vstep-tag-l15 { background: #7c3aed; color: #fff; }
+.vstep-tag-l16 { background: #ea580c; color: #fff; }
+.vstep-tag-l17 { background: #0891b2; color: #fff; }
+.vstep-tag-l18 { background: #db2777; color: #fff; }
+.vstep-tag-l19 { background: #b45309; color: #fff; }
+.vstep-tag-l20 { background: #4f46e5; color: #fff; }
+.vstep-tag-l21 { background: #0d9488; color: #fff; }
+.vstep-tag-l22 { background: #e11d48; color: #fff; }
+.vstep-tag-l23 { background: #c026d3; color: #fff; }
+.vstep-tag-l24 { background: #0284c7; color: #fff; }
+.vstep-tag-extra { background: #dcfce7; color: #15803d; box-shadow: inset 0 0 0 1px #86efac; }
 .vstep-start-link:hover { text-decoration: underline; }
 
 /* Khung tiến độ luôn nền trắng (.vstep-onthi-dashboard) → KHÔNG đổi chữ sang màu sáng
    khi máy bật chế độ tối (trước đây tiêu đề + nhãn TỔNG BÀI/CHƯA LÀM gần như vô hình). */
+
+/* Liên hệ VSTEP (js/vstep_contact.js) — bảng Zalo, feedback 24/12. */
+.vstep-contact-backdrop { position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, 0.55); }
+.vstep-contact-backdrop.is-open { display: flex; }
+.vstep-contact-panel { position: relative; width: min(100%, 440px); background: #fff; color: #0f172a; border-radius: 16px; padding: 22px 22px 16px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); }
+.vstep-contact-close { position: absolute; top: 8px; right: 10px; border: 0; background: transparent; font-size: 1.6rem; line-height: 1; color: #64748b; padding: 4px 8px; }
+.vstep-contact-close:hover { color: #0f172a; }
+.vstep-contact-title { margin: 0 0 4px; font-size: 1.25rem; font-weight: 800; color: #1b3faa; }
+.vstep-contact-lead { margin: 0 0 12px; color: #334155; }
+.vstep-contact-list { display: grid; gap: 10px; }
+.vstep-contact-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #dbe3ef; border-radius: 12px; color: inherit; text-decoration: none; transition: border-color .15s, background .15s; }
+.vstep-contact-item:hover { border-color: #0068ff; background: #f0f6ff; color: inherit; }
+.vstep-contact-item svg { flex: 0 0 auto; }
+.vstep-contact-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.vstep-contact-name { font-weight: 700; }
+.vstep-contact-phone { color: #0068ff; font-weight: 700; font-size: 1.05rem; letter-spacing: .02em; }
+.vstep-contact-cta { flex: 0 0 auto; font-size: .8rem; font-weight: 700; color: #fff; background: #0068ff; border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+.vstep-contact-hours { margin: 14px 0 0; font-size: .9rem; color: #475569; }
