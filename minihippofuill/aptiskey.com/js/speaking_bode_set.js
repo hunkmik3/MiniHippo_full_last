@@ -1187,8 +1187,9 @@
         }
 
         try {
+            await ensureRecordingsUploadedForAnswers(collectAnswerPayload());
+            // Gom SAU khi upload xong thì câu trả lời mới có link ghi âm.
             const answers = collectAnswerPayload();
-            await ensureRecordingsUploadedForAnswers(answers);
             const durationSeconds = Math.max(1, Math.round((Date.now() - state.startAt) / 1000));
             const metadata = {
                 band: 'Pending',

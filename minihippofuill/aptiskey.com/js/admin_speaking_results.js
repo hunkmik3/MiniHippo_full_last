@@ -185,7 +185,8 @@
         }
 
         return answers.map((item, index) => {
-            const answerText = escapeHtml(item.answer || '—').replace(/\n/g, '<br>');
+            // Bài Part 1–3 chỉ ghi âm, không có phần gõ tay → không hiện "—" / "0 từ".
+            const answerText = escapeHtml(item.answer || '').replace(/\n/g, '<br>');
             const recordingUrl = typeof item.recording_url === 'string' ? item.recording_url.trim() : '';
             const recordingPlayer = recordingUrl
                 ? `
@@ -201,10 +202,10 @@
                 <div class="border rounded p-2 mb-2">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <strong class="small">${escapeHtml(item.page || item.key || `Câu ${index + 1}`)}</strong>
-                        <span class="badge bg-light text-dark">${escapeHtml(String(item.word_count || 0))} từ</span>
+                        ${answerText ? `<span class="badge bg-light text-dark">${escapeHtml(String(item.word_count || 0))} từ</span>` : ''}
                     </div>
                     ${item.prompt ? `<div class="small text-muted mb-1">${escapeHtml(item.prompt)}</div>` : ''}
-                    <div>${answerText}</div>
+                    ${answerText ? `<div>${answerText}</div>` : ''}
                     ${recordingPlayer}
                 </div>
             `;

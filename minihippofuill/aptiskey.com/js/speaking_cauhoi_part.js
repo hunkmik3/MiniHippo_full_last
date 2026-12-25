@@ -83,7 +83,11 @@
         answers: {},
         recordings: {},
         recordingActive: null,
+        recordingPending: null,
         recorderRefs: {},
+        // Tăng mỗi lần đổi trang / nộp bài: việc chờ (micro, audio) của trang cũ thấy số khác thì tự bỏ.
+        flowId: 0,
+        submitting: false,
         setId: '',
         setTitle: '',
         headerTitle: '',
@@ -257,10 +261,10 @@
         var refs = practiceState.recorderRefs[key];
         if (!refs || !refs.status) return;
 
-        refs.status.className = 'recording-status';
-        if (level === 'success') refs.status.classList.add('text-success');
+        refs.status.className = 'small mt-2';
+        if (level === 'success') refs.status.classList.add('text-success', 'fw-semibold');
         if (level === 'warning') refs.status.classList.add('text-warning');
-        if (level === 'danger') refs.status.classList.add('text-danger');
+        if (level === 'danger') refs.status.classList.add('text-danger', 'fw-semibold');
         refs.status.textContent = message;
     }
 
@@ -292,7 +296,8 @@
         if (refs.redo) refs.redo.disabled = isCurrentRecording;
 
         if (refs.audio) {
-            var source = recording && (recording.uploadedUrl || recording.objectUrl);
+            // Ưu tiên bản trong máy: nghe lại được ngay, không phải tải file vừa upload.
+            var source = recording && (recording.objectUrl || recording.uploadedUrl);
             if (source) {
                 if (refs.audio.src !== source) refs.audio.src = source;
                 refs.audio.style.display = 'block';
@@ -304,21 +309,23 @@
         }
 
         if (isCurrentRecording) {
-            setRecordingStatusForKey(key, 'Đang ghi âm... Nhấn "Dừng" để kết thúc.', 'danger');
-            return;
-        }
-
-        if (recording && recording.uploadedUrl) {
-            setRecordingStatusForKey(key, 'Đã lưu file ghi âm thành công.', 'success');
+            setRecordingStatusForKey(key, 'Đang ghi âm... nói rõ vào micro.', 'danger');
             return;
         }
 
         if (recording && recording.blob) {
-            setRecordingStatusForKey(key, 'Đã ghi âm xong. File sẽ được lưu khi nộp bài.', 'warning');
+            var recorded = 'Đã ghi ' + (recording.durationSeconds || 0) + 's.';
+            if (recording.uploadedUrl) {
+                setRecordingStatusForKey(key, recorded + ' Đã upload ghi âm.', 'success');
+            } else if (recording.uploadPromise) {
+                setRecordingStatusForKey(key, recorded + ' Đang upload ghi âm...', 'success');
+            } else {
+                setRecordingStatusForKey(key, recorded + ' Hệ thống sẽ upload khi nộp bài.', 'success');
+            }
             return;
         }
 
-        setRecordingStatusForKey(key, 'Chưa có bản ghi âm cho câu này.', 'muted');
+        setRecordingStatusForKey(key, 'Chưa có ghi âm.', 'muted');
     }
 
     async function uploadRecordingForKey(key) {
@@ -365,12 +372,16 @@
             if (!recording.uploadedUrl) {
                 recording.uploadedUrl = data.rawUrl || '';
             }
+            if (!recording.uploadedUrl) {
+                throw new Error('Server không trả về link file ghi âm.');
+            }
             if (!recording.filePath) {
                 recording.filePath = data.filePath || filePath;
             }
             recording.uploadedAt = new Date().toISOString();
             return recording;
         })();
+        renderRecordingForKey(key);
 
         try {
             return await recording.uploadPromise;
@@ -448,14 +459,37 @@
             });
         }
 
-        if (reason && reason !== 'manual' && reason !== 'submit') {
-            setRecordingStatusForKey(active.key, 'Ghi âm đã dừng khi chuyển trang.', 'warning');
-        }
-
         return result;
     }
 
-    async function startRecordingForKey(key) {
+    // Dừng ghi rồi upload nền ngay, không đợi tới lúc nộp. Lỗi mạng thì lúc nộp sẽ upload lại.
+    function stopAndUploadInBackground(reason) {
+        var active = practiceState.recordingActive;
+        if (!active) return;
+        var key = active.key;
+        stopActiveRecording(reason).then(function () {
+            var recording = practiceState.recordings[key];
+            if (recording && recording.blob && !recording.uploadedUrl) {
+                uploadRecordingForKey(key).catch(function (error) {
+                    console.warn('Background upload failed, retry on submit:', error);
+                });
+            }
+        });
+    }
+
+    // Mỗi câu chỉ xin micro 1 lần tại một thời điểm (tự ghi âm và nút "Ghi âm" có thể chạy cùng lúc).
+    function startRecordingForKey(key) {
+        var pending = practiceState.recordingPending;
+        if (pending && pending.key === key && pending.flowId === practiceState.flowId) return pending.promise;
+        var entry = { key: key, flowId: practiceState.flowId, promise: null };
+        entry.promise = openRecordingForKey(key).finally(function () {
+            if (practiceState.recordingPending === entry) practiceState.recordingPending = null;
+        });
+        practiceState.recordingPending = entry;
+        return entry.promise;
+    }
+
+    async function openRecordingForKey(key) {
         if (!key) return;
 
         if (!supportsAudioRecording()) {
@@ -463,6 +497,7 @@
             return;
         }
 
+        var flowId = practiceState.flowId;
         if (practiceState.recordingActive && practiceState.recordingActive.key !== key) {
             await stopActiveRecording('switch');
         }
@@ -472,6 +507,11 @@
 
         try {
             var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (flowId !== practiceState.flowId) {
+                // Học viên đã sang trang khác trong lúc chờ cấp quyền micro.
+                stream.getTracks().forEach(function (track) { track.stop(); });
+                return;
+            }
             var preferredType = pickRecordingMimeType();
             var options = preferredType ? { mimeType: preferredType } : undefined;
             var mediaRecorder = options ? new MediaRecorder(stream, options) : new MediaRecorder(stream);
@@ -484,7 +524,7 @@
                 rejectStop = reject;
             });
 
-            practiceState.recordingActive = {
+            var session = {
                 key: key,
                 stream: stream,
                 mediaRecorder: mediaRecorder,
@@ -493,6 +533,7 @@
                 mimeType: mediaRecorder.mimeType || preferredType || 'audio/webm',
                 stopPromise: stopPromise
             };
+            practiceState.recordingActive = session;
 
             mediaRecorder.addEventListener('dataavailable', function (event) {
                 if (event.data && event.data.size > 0) {
@@ -507,21 +548,14 @@
             });
 
             mediaRecorder.addEventListener('stop', function () {
-                var active = practiceState.recordingActive;
                 var elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-                if (!active || active.key !== key) {
-                    if (typeof resolveStop === 'function') resolveStop(null);
-                    practiceState.recordingActive = null;
-                    return;
-                }
-
-                var blob = chunks.length ? new Blob(chunks, { type: active.mimeType || 'audio/webm' }) : null;
+                var blob = chunks.length ? new Blob(chunks, { type: session.mimeType || 'audio/webm' }) : null;
                 if (blob && blob.size > 0) {
                     var previous = practiceState.recordings[key];
                     if (previous) revokeRecordingObjectUrl(previous);
                     practiceState.recordings[key] = {
                         blob: blob,
-                        mimeType: blob.type || active.mimeType || 'audio/webm',
+                        mimeType: blob.type || session.mimeType || 'audio/webm',
                         objectUrl: URL.createObjectURL(blob),
                         sizeBytes: blob.size,
                         durationSeconds: elapsed,
@@ -536,7 +570,7 @@
                     resolveStop(null);
                 }
 
-                practiceState.recordingActive = null;
+                if (practiceState.recordingActive === session) practiceState.recordingActive = null;
                 renderRecordingForKey(key);
             });
 
@@ -907,6 +941,86 @@
         countdown.textContent = formatTime(Math.max(0, Number(seconds) || 0));
     }
 
+    // Part 1–3 trả lời bằng ghi âm, giao diện giống Lớp học buổi 6/7. Part 4 vẫn có ô gõ.
+    function isRecordingOnlyPage(page) {
+        return Boolean(page && page.part >= 1 && page.part <= 3);
+    }
+
+    // Vòng tròn đếm giây: trang câu hỏi nằm dưới thẻ, trang có tranh nằm trong thẻ và chỉ hiện khi bắt đầu đếm.
+    function renderTimerRing(page) {
+        var questionTimer = document.getElementById('questionTimer');
+        var introTimer = document.getElementById('introTimer');
+        var hasRing = isRecordingOnlyPage(page) && Boolean(getPageAnswerKey(page));
+        var host = !hasRing ? null : (page.kind === 'intro' ? introTimer : questionTimer);
+        [questionTimer, introTimer].forEach(function (el) {
+            if (!el) return;
+            el.innerHTML = '';
+            el.style.display = 'none';
+        });
+        practiceState.timerRing = null;
+        if (!host) return;
+
+        var ring = document.createElement('div');
+        ring.className = 'speaking-timer-ring running';
+        ring.id = 'speakingTimerRing';
+        ring.textContent = String(page.responseSeconds);
+        var status = document.createElement('div');
+        status.className = 'speaking-status';
+        status.id = 'speakingTimerStatus';
+        status.textContent = 'Đang chờ audio...';
+        host.appendChild(ring);
+        host.appendChild(status);
+        if (page.kind !== 'intro') host.style.display = '';
+        practiceState.timerRing = { host: host, ring: ring, status: status };
+    }
+
+    function setTimerRingStatus(text) {
+        if (practiceState.timerRing) practiceState.timerRing.status.textContent = text;
+    }
+
+    function updateTimerRing(page, seconds) {
+        var refs = practiceState.timerRing;
+        if (!refs) return;
+        var remaining = Math.max(0, Number(seconds) || 0);
+        var isLast = practiceState.currentPage >= practiceState.totalPages - 1;
+        refs.host.style.display = '';
+        refs.ring.textContent = String(remaining);
+        refs.ring.className = 'speaking-timer-ring ' + (remaining <= 0 ? 'expired' : (remaining <= 5 ? 'warning' : 'running'));
+        if (page.kind === 'intro') {
+            refs.status.textContent = (isRecordingPage(page) ? '🔴 Đang ghi âm… ' : '') + 'Tự chuyển sang câu hỏi sau ' + remaining + ' giây…';
+        } else if (remaining <= 0) {
+            refs.status.textContent = isLast ? 'Hết giờ! Bấm "Nộp bài" để gửi bài.' : 'Hết giờ! Đang lưu ghi âm...';
+        } else {
+            refs.status.textContent = 'Thời gian trả lời: ' + remaining + ' giây';
+        }
+    }
+
+    function isRecordingPage(page) {
+        var active = practiceState.recordingActive;
+        return Boolean(active && active.key === getPageAnswerKey(page));
+    }
+
+    // Dòng trạng thái khi đang đếm giờ trả lời (Part 1–3) — cùng câu chữ với Lớp học.
+    function updateAnswerPhaseLabels(page, seconds) {
+        var statusLabel = document.getElementById('audioStatusLabel');
+        var hintEl = document.getElementById('autoAdvanceHint');
+        var recording = isRecordingPage(page);
+        var isLast = practiceState.currentPage >= practiceState.totalPages - 1;
+        if (statusLabel) {
+            statusLabel.textContent = seconds > 0 && recording ? '🔴 Đang ghi âm... Vui lòng nói rõ vào micro.' : 'Audio xong.';
+            statusLabel.classList.toggle('text-danger', seconds > 0 && recording);
+            statusLabel.classList.toggle('fw-semibold', seconds > 0 && recording);
+        }
+        if (hintEl) {
+            hintEl.textContent = page.kind === 'intro'
+                ? 'Hệ thống sẽ tự chuyển sang câu hỏi sau khi hết thời gian.'
+                : (isLast
+                    ? 'Đây là câu cuối. Trả lời xong bạn bấm Nộp bài.'
+                    : 'Hệ thống sẽ tự chuyển sang câu tiếp theo sau khi hết thời gian.');
+        }
+        updateTimerRing(page, seconds);
+    }
+
     function stopCurrentAudios() {
         practiceState.currentAudioElements.forEach(function (audio) {
             try {
@@ -933,26 +1047,25 @@
             return;
         }
 
-        updateCountdownDisplay(practiceState.timerRemaining);
-
-        if (hintEl) {
-            hintEl.textContent = hintPrefix + ': ' + practiceState.timerRemaining + ' giây';
+        function showRemaining() {
+            updateCountdownDisplay(practiceState.timerRemaining);
+            if (typeof config.onTick === 'function') {
+                config.onTick(practiceState.timerRemaining);
+                return;
+            }
+            if (hintEl) hintEl.textContent = hintPrefix + ': ' + practiceState.timerRemaining + ' giây';
+            if (statusLabel) statusLabel.textContent = statusPrefix + ' ' + practiceState.timerRemaining + 's';
         }
 
-        if (statusLabel) {
-            statusLabel.textContent = statusPrefix + ' ' + practiceState.timerRemaining + 's';
-        }
+        showRemaining();
 
         practiceState.timerInterval = setInterval(function () {
             practiceState.timerRemaining -= 1;
-            updateCountdownDisplay(practiceState.timerRemaining);
-
-            if (hintEl) hintEl.textContent = hintPrefix + ': ' + practiceState.timerRemaining + ' giây';
-            if (statusLabel) statusLabel.textContent = statusPrefix + ' ' + practiceState.timerRemaining + 's';
+            showRemaining();
 
             if (practiceState.timerRemaining <= 0) {
                 clearTimer();
-                if (statusLabel) statusLabel.textContent = '';
+                if (statusLabel && typeof config.onTick !== 'function') statusLabel.textContent = '';
                 if (typeof onComplete === 'function') onComplete();
             }
         }, 1000);
@@ -963,6 +1076,12 @@
             return {
                 hintPrefix: 'Thời gian chờ',
                 statusPrefix: 'Đang đếm thời gian chờ...'
+            };
+        }
+
+        if (isRecordingOnlyPage(page) && getPageAnswerKey(page)) {
+            return {
+                onTick: function (seconds) { updateAnswerPhaseLabels(page, seconds); }
             };
         }
 
@@ -986,11 +1105,10 @@
         };
     }
 
-    // Trang câu hỏi Speaking thường có đúng 1 câu trả lời -> lấy key đầu tiên để tự ghi âm.
-    // Trang intro/prep không có câu trả lời nên trả về '' (không ghi âm).
+    // Mỗi trang có tối đa 1 bản ghi âm -> lấy key đầu tiên để tự ghi âm.
+    // Trang không có mục trả lời (giới thiệu Part 1/4, chuẩn bị Part 4) trả về '' (không ghi âm).
     function getPageAnswerKey(page) {
-        if (!page || page.kind === 'intro' || page.kind === 'prep') return '';
-        var items = Array.isArray(page.answerItems) ? page.answerItems : [];
+        var items = page && Array.isArray(page.answerItems) ? page.answerItems : [];
         for (var i = 0; i < items.length; i++) {
             if (items[i] && items[i].key) return items[i].key;
         }
@@ -1000,25 +1118,60 @@
     // Tự bật ghi âm khi vào "giờ trả lời" (giống buoi_hoc.js). Không ghi đè bản ghi đã có,
     // không khởi động lại nếu đang ghi đúng câu đó. Lỗi micro được startRecordingForKey xử lý.
     function autoStartRecordingForPage(page) {
-        if (!supportsAudioRecording()) return;
         var key = getPageAnswerKey(page);
-        if (!key) return;
-        if (practiceState.recordings[key]) return;
-        if (practiceState.recordingActive && practiceState.recordingActive.key === key) return;
-        startRecordingForKey(key);
+        if (!key || !supportsAudioRecording() || practiceState.recordings[key]) return Promise.resolve();
+        return startRecordingForKey(key);
     }
 
-    // Hết giờ trả lời -> dừng ghi âm rồi upload nền (submit vẫn đảm bảo upload qua ensureRecordingsUploaded).
-    function finishAnswerPhaseRecording(page) {
-        var key = getPageAnswerKey(page);
-        if (!key) return;
-        if (!(practiceState.recordingActive && practiceState.recordingActive.key === key)) return;
-        stopActiveRecording('auto').then(function () {
-            var recording = practiceState.recordings[key];
-            if (recording && recording.blob && !recording.uploadedUrl) {
-                uploadRecordingForKey(key).then(function () {
-                    renderRecordingForKey(key);
-                }).catch(function () { });
+    // Giờ trả lời: mở micro xong mới bắt đầu đếm (học viên không mất giây lúc trình duyệt hỏi quyền micro),
+    // hết giờ thì dừng ghi và upload nền.
+    function startAnswerPhase(page, seconds, onComplete) {
+        var flowId = practiceState.flowId;
+        setTimerRingStatus('Đang bật micro...');
+        autoStartRecordingForPage(page).then(function () {
+            if (flowId !== practiceState.flowId) return;
+            startResponseTimer(seconds, function () {
+                if (isRecordingPage(page)) stopAndUploadInBackground('auto');
+                onComplete();
+            }, getTimerOptions(page, false));
+        });
+    }
+
+    function createPlayFallback(audio) {
+        var alertBox = document.createElement('div');
+        alertBox.className = 'alert alert-warning py-2 px-3 mb-2 d-none';
+        alertBox.innerHTML =
+            '<div class="d-flex flex-wrap align-items-center gap-2">' +
+            '<i class="bi bi-volume-mute-fill"></i>' +
+            '<div class="flex-grow-1"><strong></strong> Nhấn nút bên cạnh để phát audio.</div>' +
+            '<button type="button" class="btn btn-warning btn-sm"><i class="bi bi-play-fill me-1"></i>Phát audio</button>' +
+            '</div>';
+        alertBox.querySelector('button').addEventListener('click', function () {
+            if (audio.error) audio.load();
+            playPageAudio(audio, alertBox);
+        });
+        audio.addEventListener('play', function () { alertBox.classList.add('d-none'); });
+        return alertBox;
+    }
+
+    function playPageAudio(audio, fallback) {
+        var flowId = practiceState.flowId;
+        var statusLabel = document.getElementById('audioStatusLabel');
+        Promise.resolve(audio.play()).catch(function (error) {
+            if (flowId !== practiceState.flowId) return;
+            if (!fallback) {
+                if (statusLabel) statusLabel.textContent = 'Nhấn Play để nghe audio rồi tiếp tục làm bài.';
+                return;
+            }
+            var blocked = Boolean(error && error.name === 'NotAllowedError');
+            fallback.querySelector('strong').textContent = blocked
+                ? 'Trình duyệt đang chặn tự động phát audio.'
+                : 'Không phát được audio.';
+            fallback.classList.remove('d-none');
+            if (statusLabel) {
+                statusLabel.textContent = blocked
+                    ? 'Trình duyệt đã chặn tự động phát. Nhấn "Phát audio".'
+                    : 'Không phát được audio. Kiểm tra mạng rồi nhấn "Phát audio" để thử lại.';
             }
         });
     }
@@ -1029,76 +1182,40 @@
         var fallbackSeconds = Math.max(0, Number(page.responseSeconds) || 0);
 
         if (!audioElements.length) {
-            // Trang câu hỏi không có audio -> giờ trả lời bắt đầu ngay: tự ghi âm.
-            if (fallbackSeconds > 0) autoStartRecordingForPage(page);
-            startResponseTimer(fallbackSeconds, function () {
-                finishAnswerPhaseRecording(page);
-                if (typeof onComplete === 'function') onComplete();
-            }, getTimerOptions(page, false));
+            // Trang không có audio -> giờ trả lời bắt đầu ngay.
+            if (fallbackSeconds > 0) startAnswerPhase(page, fallbackSeconds, onComplete);
             return;
         }
 
         var progressLabel = document.getElementById('audioProgressLabel');
         var statusLabel = document.getElementById('audioStatusLabel');
-
-        function updateProgress(index) {
-            if (progressLabel) {
-                progressLabel.textContent = 'Audio ' + (index + 1) + ' / ' + audioElements.length;
-            }
-        }
+        var playingText = 'Đang phát audio ' + (page.kind === 'intro' ? 'giới thiệu' : 'câu hỏi') + '...';
 
         function playAt(index) {
-            if (index >= audioElements.length) {
-                if (statusLabel) statusLabel.textContent = '';
-                return;
+            var audio = audioElements[index];
+            if (progressLabel) progressLabel.textContent = 'Audio ' + (index + 1) + ' / ' + audioElements.length;
+            if (statusLabel) {
+                statusLabel.textContent = isRecordingOnlyPage(page) ? playingText : 'Đang phát audio ' + (index + 1) + '...';
             }
 
-            var audio = audioElements[index];
-            updateProgress(index);
-            if (statusLabel) statusLabel.textContent = 'Đang phát audio ' + (index + 1) + '...';
-
-            audio.addEventListener('ended', function handleEnded() {
-                audio.removeEventListener('ended', handleEnded);
+            audio.addEventListener('ended', function () {
                 var hasNextAudio = index + 1 < audioElements.length;
                 var waitSeconds = Math.max(0, Number(waitPlan[index]) || 0);
-                var timerOptions = getTimerOptions(page, hasNextAudio);
-                var continueFlow = function () {
-                    if (hasNextAudio) {
-                        playAt(index + 1);
-                    } else if (typeof onComplete === 'function') {
-                        onComplete();
-                    }
-                };
 
-                if (waitSeconds > 0) {
-                    // Sau audio cuối, khoảng thời gian này chính là giờ trả lời -> tự ghi âm.
-                    if (!hasNextAudio) autoStartRecordingForPage(page);
-                    startResponseTimer(waitSeconds, function () {
-                        if (!hasNextAudio) finishAnswerPhaseRecording(page);
-                        continueFlow();
-                    }, timerOptions);
+                if (hasNextAudio) {
+                    startResponseTimer(waitSeconds, function () { playAt(index + 1); }, getTimerOptions(page, true));
                     return;
                 }
 
-                if (!hasNextAudio && fallbackSeconds > 0) {
-                    autoStartRecordingForPage(page);
-                    startResponseTimer(fallbackSeconds, function () {
-                        finishAnswerPhaseRecording(page);
-                        continueFlow();
-                    }, timerOptions);
-                    return;
+                // Sau audio cuối, khoảng thời gian này chính là giờ trả lời -> tự ghi âm.
+                if (waitSeconds || fallbackSeconds) {
+                    startAnswerPhase(page, waitSeconds || fallbackSeconds, onComplete);
+                } else {
+                    onComplete();
                 }
+            }, { once: true });
 
-                continueFlow();
-            });
-
-            try {
-                audio.play().catch(function () {
-                    if (statusLabel) statusLabel.textContent = 'Nhấn Play để nghe audio rồi tiếp tục làm bài.';
-                });
-            } catch (e) {
-                if (statusLabel) statusLabel.textContent = 'Không thể tự phát audio. Vui lòng nhấn Play.';
-            }
+            playPageAudio(audio, audio.playFallback);
         }
 
         playAt(0);
@@ -1150,9 +1267,8 @@
         if (index < 0 || index >= practiceState.totalPages) return;
 
         saveCurrentAnswers();
-        if (practiceState.recordingActive) {
-            stopActiveRecording('page-change');
-        }
+        practiceState.flowId += 1;
+        stopAndUploadInBackground('page-change');
         clearTimer();
         stopCurrentAudios();
         practiceState.currentPage = index;
@@ -1171,10 +1287,22 @@
         }
     }
 
-    function createAnswerBlock(item, order) {
+    function createAnswerBlock(page, item, order) {
         var wrap = document.createElement('div');
         wrap.className = 'mt-3';
 
+        // Trang có tranh (Part 2/3): lời dẫn đã hiện phía trên, ở đây chỉ còn khung ghi âm.
+        if (page.kind === 'intro') {
+            wrap.appendChild(createRecordingPanel(item, {
+                label: 'Ghi âm trang giới thiệu',
+                hint: 'Mic sẽ tự bật ghi âm trong ' + page.responseSeconds + ' giây chuẩn bị trên trang này'
+                    + (page.audioUrls.length ? ' (sau khi audio phát xong)' : '')
+                    + ', rồi tự chuyển sang câu hỏi. Bạn có thể bấm ghi/dừng/ghi lại thủ công nếu cần.'
+            }));
+            return wrap;
+        }
+
+        var recordingOnly = isRecordingOnlyPage(page);
         var prompt = safeText(item.prompt);
         var displayOrder = safeText(item.displayOrder) || String(order);
         if (prompt) {
@@ -1196,24 +1324,15 @@
             } else {
                 var promptEl = document.createElement('p');
                 promptEl.className = 'fw-semibold mb-2';
-                promptEl.textContent = 'Câu hỏi ' + displayOrder + ': ' + prompt;
+                promptEl.textContent = (recordingOnly ? 'Câu hỏi: ' : 'Câu hỏi ' + displayOrder + ': ') + prompt;
                 wrap.appendChild(promptEl);
             }
         }
 
-        var label = document.createElement('label');
+        var label = document.createElement(recordingOnly ? 'div' : 'label');
         label.className = 'form-label fw-semibold';
         label.textContent = 'Câu trả lời của bạn';
-        label.setAttribute('for', 'answer-' + item.key);
         wrap.appendChild(label);
-
-        var textarea = document.createElement('textarea');
-        textarea.className = 'form-control answer-box';
-        textarea.id = 'answer-' + item.key;
-        textarea.dataset.key = item.key;
-        textarea.placeholder = 'Nhập câu trả lời hoặc transcript bạn nói...';
-        textarea.value = practiceState.answers[item.key] || '';
-        wrap.appendChild(textarea);
 
         var footer = document.createElement('div');
         footer.className = 'd-flex justify-content-between align-items-center mt-2';
@@ -1221,37 +1340,57 @@
         var hint = document.createElement('span');
         hint.className = 'small text-muted';
         hint.textContent = 'Bạn có thể quay lại để chỉnh sửa trước khi nộp bài.';
-
-        var badge = document.createElement('span');
-        badge.className = 'badge bg-light text-dark';
-        badge.textContent = getWordCount(textarea.value) + ' từ';
-
-        textarea.addEventListener('input', function () {
-            practiceState.answers[item.key] = textarea.value;
-            badge.textContent = getWordCount(textarea.value) + ' từ';
-        });
-
         footer.appendChild(hint);
-        footer.appendChild(badge);
-        wrap.appendChild(footer);
 
+        if (!recordingOnly) {
+            label.setAttribute('for', 'answer-' + item.key);
+
+            var textarea = document.createElement('textarea');
+            textarea.className = 'form-control answer-box';
+            textarea.id = 'answer-' + item.key;
+            textarea.dataset.key = item.key;
+            textarea.placeholder = 'Nhập câu trả lời hoặc transcript bạn nói...';
+            textarea.value = practiceState.answers[item.key] || '';
+            wrap.appendChild(textarea);
+
+            var badge = document.createElement('span');
+            badge.className = 'badge bg-light text-dark';
+            badge.textContent = getWordCount(textarea.value) + ' từ';
+            footer.appendChild(badge);
+
+            textarea.addEventListener('input', function () {
+                practiceState.answers[item.key] = textarea.value;
+                badge.textContent = getWordCount(textarea.value) + ' từ';
+            });
+        }
+
+        wrap.appendChild(footer);
+        wrap.appendChild(createRecordingPanel(item));
+        return wrap;
+    }
+
+    // Khung ghi âm giống Lớp học (renderSpeakingRecordingControls trong buoi_hoc.js).
+    function createRecordingPanel(item, options) {
+        var config = options || {};
         var recordingPanel = document.createElement('div');
-        recordingPanel.className = 'recording-panel';
+        recordingPanel.className = 'speaking-recording-panel mt-3';
+
+        var recordingRow = document.createElement('div');
+        recordingRow.className = 'd-flex flex-column flex-lg-row justify-content-between align-items-start gap-2';
 
         var recordingHead = document.createElement('div');
-        recordingHead.className = 'mb-2';
         var recordingTitle = document.createElement('div');
         recordingTitle.className = 'fw-semibold';
-        recordingTitle.innerHTML = '<i class="bi bi-mic-fill me-1"></i>Ghi âm câu trả lời';
+        recordingTitle.innerHTML = '<i class="bi bi-mic-fill me-1"></i>' + (config.label || 'Ghi âm câu trả lời');
         var recordingHint = document.createElement('div');
         recordingHint.className = 'text-muted small';
-        recordingHint.textContent = 'Ghi âm sẽ tự bật khi đến giờ trả lời. Bạn cũng có thể bấm ghi/dừng/ghi lại thủ công nếu cần.';
+        recordingHint.textContent = config.hint || 'Ghi âm sẽ tự bật khi đến giờ trả lời. Bạn cũng có thể bấm ghi/dừng/ghi lại thủ công nếu cần.';
         recordingHead.appendChild(recordingTitle);
         recordingHead.appendChild(recordingHint);
-        recordingPanel.appendChild(recordingHead);
+        recordingRow.appendChild(recordingHead);
 
         var actions = document.createElement('div');
-        actions.className = 'recording-actions';
+        actions.className = 'speaking-recording-actions d-flex flex-wrap gap-2 flex-lg-shrink-0';
 
         var startBtn = document.createElement('button');
         startBtn.type = 'button';
@@ -1272,20 +1411,18 @@
         actions.appendChild(startBtn);
         actions.appendChild(stopBtn);
         actions.appendChild(redoBtn);
-        recordingPanel.appendChild(actions);
+        recordingRow.appendChild(actions);
+        recordingPanel.appendChild(recordingRow);
 
         var status = document.createElement('div');
-        status.className = 'recording-status';
-        status.textContent = 'Chưa có bản ghi âm cho câu này.';
+        status.className = 'small mt-2';
         recordingPanel.appendChild(status);
 
         var preview = document.createElement('audio');
-        preview.className = 'recording-audio';
+        preview.className = 'w-100 mt-2';
         preview.controls = true;
         preview.preload = 'none';
         recordingPanel.appendChild(preview);
-
-        wrap.appendChild(recordingPanel);
 
         practiceState.recorderRefs[item.key] = {
             start: startBtn,
@@ -1295,22 +1432,12 @@
             audio: preview
         };
 
-        startBtn.addEventListener('click', async function () {
-            await startRecordingForKey(item.key);
+        startBtn.addEventListener('click', function () {
+            startRecordingForKey(item.key);
         });
 
-        stopBtn.addEventListener('click', async function () {
-            await stopActiveRecording('manual');
-            var recording = practiceState.recordings[item.key];
-            if (recording && recording.blob && !recording.uploadedUrl) {
-                setRecordingStatusForKey(item.key, 'Đang lưu file ghi âm lên server...', 'warning');
-                try {
-                    await uploadRecordingForKey(item.key);
-                    renderRecordingForKey(item.key);
-                } catch (error) {
-                    setRecordingStatusForKey(item.key, error.message || 'Không thể lưu file ghi âm.', 'danger');
-                }
-            }
+        stopBtn.addEventListener('click', function () {
+            stopAndUploadInBackground('manual');
         });
 
         // "Ghi lại" = xoá bản ghi hiện tại rồi bắt đầu ghi âm mới ngay (giống buoi_hoc.js).
@@ -1321,7 +1448,7 @@
 
         renderRecordingForKey(item.key);
 
-        return wrap;
+        return recordingPanel;
     }
 
     function createInfoBlock(message) {
@@ -1438,18 +1565,24 @@
 
             if (hasIntroContent) {
                 var introWaitSeconds = Number(INTRO_AUDIO_WAIT_SECONDS[partNum]) || 0;
+                // Part 2/3: trang có tranh thì ghi âm luôn trong giờ chuẩn bị (giống Lớp học buổi 7).
+                var recordsIntro = (partNum === 2 || partNum === 3) && introImages.length > 0;
                 pages.push({
                     id: 'part' + partNum + '_page' + (pageIndex + 1) + '_intro',
                     kind: 'intro',
                     part: partNum,
-                    title: 'Part ' + partNum + ' - Giới thiệu' + introSuffix,
+                    title: 'Part ' + partNum + (partNum <= 3 ? ' – ' : ' - ') + 'Giới thiệu' + introSuffix,
                     instruction: introText || 'Lắng nghe hướng dẫn trước khi bắt đầu câu hỏi.',
                     images: introImages.slice(),
                     audioUrls: introAudioUrl ? [introAudioUrl] : [],
                     audioWaitSeconds: introAudioUrl ? [introWaitSeconds] : [],
-                    responseSeconds: introAudioUrl ? introWaitSeconds : 0,
-                    autoAdvance: Boolean(introAudioUrl),
-                    answerItems: []
+                    responseSeconds: introAudioUrl || recordsIntro ? introWaitSeconds : 0,
+                    autoAdvance: Boolean(introAudioUrl || recordsIntro),
+                    answerItems: recordsIntro ? [{
+                        key: 'part' + partNum + '_page' + (pageIndex + 1) + '_intro',
+                        pageLabel: 'Part ' + partNum + ' - ' + (partNum === 2 ? 'Mô tả tranh' : 'So sánh tranh') + introSuffix,
+                        prompt: introText
+                    }] : []
                 });
             }
 
@@ -1475,10 +1608,10 @@
                         id: 'part' + partNum + '_page' + (pageIndex + 1) + '_q' + question.sourceIndex,
                         kind: 'question',
                         part: partNum,
-                        title: 'Part ' + partNum + ' - Câu hỏi ' + displayOrder,
+                        title: 'Part ' + partNum + ' – Câu hỏi',
                         instruction: question.audioUrl
                             ? 'Lắng nghe audio câu hỏi và trả lời.'
-                            : 'Đọc câu hỏi và nhập câu trả lời của bạn.',
+                            : 'Đọc câu hỏi và ghi âm câu trả lời của bạn.',
                         // Part 2/3: ảnh của part hiện ở MỌI câu hỏi (học viên cần nhìn ảnh khi trả lời).
                         images: (partNum === 2 || partNum === 3)
                             ? (getPartImages(partNum, pageData).length ? getPartImages(partNum, pageData) : introImages.slice())
@@ -1490,6 +1623,7 @@
                         answerItems: [{
                             key: 'part' + partNum + '_page' + (pageIndex + 1) + '_q' + question.sourceIndex,
                             displayOrder: displayOrder,
+                            pageLabel: 'Part ' + partNum + ' - Câu hỏi ' + displayOrder,
                             prompt: question.prompt || ('Câu hỏi ' + displayOrder)
                         }]
                     });
@@ -1593,15 +1727,21 @@
 
         if (hintEl) {
             if (page.kind === 'intro') {
-                hintEl.textContent = hasPageAudio
-                    ? 'Hệ thống sẽ tự chuyển sang trang câu hỏi sau khi audio giới thiệu phát xong.'
-                    : 'Nhấn "Tiếp theo" để sang trang câu hỏi.';
+                if (getPageAnswerKey(page)) {
+                    hintEl.textContent = 'Audio xong sẽ chờ ' + page.responseSeconds + ' giây chuẩn bị rồi tự chuyển sang câu hỏi.';
+                } else {
+                    hintEl.textContent = hasPageAudio
+                        ? 'Hệ thống sẽ tự chuyển sang trang câu hỏi sau khi audio giới thiệu phát xong.'
+                        : 'Nhấn "Tiếp theo" để sang trang câu hỏi.';
+                }
             } else if (page.kind === 'prep') {
                 hintEl.textContent = page.autoAdvance
                     ? 'Hệ thống sẽ tự chuyển sang câu tiếp theo sau khi hết thời gian chuẩn bị.'
                     : 'Nhấn "Tiếp theo" để sang câu hỏi cuối.';
             } else if (hasPageAudio) {
-                hintEl.textContent = 'Đang phát audio... hệ thống sẽ chờ đúng theo mốc thời gian của từng audio.';
+                hintEl.textContent = isRecordingOnlyPage(page)
+                    ? 'Đang phát audio câu hỏi...'
+                    : 'Đang phát audio... hệ thống sẽ chờ đúng theo mốc thời gian của từng audio.';
             } else if (page.autoAdvance) {
                 hintEl.textContent = 'Hệ thống sẽ tự chuyển sang câu tiếp theo sau khi hết thời gian.';
             } else {
@@ -1613,6 +1753,7 @@
             imagesEl.innerHTML = '';
             var imageUrls = Array.isArray(page.images) ? page.images : [];
             var colClass = imageUrls.length === 1 ? 'col-12' : 'col-12 col-md-6';
+            imagesEl.className = 'row g-3 mb-3' + (isRecordingOnlyPage(page) ? ' speaking-visuals speaking-visuals-' + page.kind : '');
 
             imageUrls.forEach(function (src) {
                 var col = document.createElement('div');
@@ -1630,7 +1771,11 @@
 
         if (audioContainer) audioContainer.innerHTML = '';
         if (audioProgressLabel) audioProgressLabel.textContent = '';
-        if (audioStatusLabel) audioStatusLabel.textContent = '';
+        if (audioStatusLabel) {
+            audioStatusLabel.textContent = '';
+            audioStatusLabel.classList.remove('text-danger', 'fw-semibold');
+        }
+        renderTimerRing(page);
         updateCountdownDisplay(hasPageAudio ? null : (Number(page.responseSeconds) > 0 ? page.responseSeconds : null));
 
         var audioUrls = Array.isArray(page.audioUrls) ? page.audioUrls.filter(Boolean) : [];
@@ -1645,6 +1790,10 @@
                 audio.className = 'w-100 mb-2';
                 audio.src = url;
                 audioContainer.appendChild(audio);
+                if (isRecordingOnlyPage(page)) {
+                    audio.playFallback = createPlayFallback(audio);
+                    audioContainer.appendChild(audio.playFallback);
+                }
                 audioElements.push(audio);
             });
         } else if (audioCard) {
@@ -1657,7 +1806,7 @@
 
             if (Array.isArray(page.answerItems) && page.answerItems.length) {
                 page.answerItems.forEach(function (item, index) {
-                    answerBlock.appendChild(createAnswerBlock(item, index + 1));
+                    answerBlock.appendChild(createAnswerBlock(page, item, index + 1));
                 });
             } else {
                 answerBlock.appendChild(createInfoBlock(
@@ -1693,7 +1842,7 @@
                 var recording = practiceState.recordings[item.key] || null;
                 answers.push({
                     key: item.key,
-                    page: page.title || item.key,
+                    page: item.pageLabel || page.title || item.key,
                     prompt: item.prompt || '',
                     answer: answerText,
                     word_count: getWordCount(answerText),
@@ -1753,14 +1902,59 @@
         }
     }
 
+    // Part 1–3 chỉ còn ghi âm: nhắc trước khi nộp nếu có trang chưa ghi được gì.
+    function getMissingRecordingLabels() {
+        var active = practiceState.recordingActive;
+        var labels = [];
+        practiceState.pages.filter(isRecordingOnlyPage).forEach(function (page) {
+            page.answerItems.forEach(function (item) {
+                if (practiceState.recordings[item.key] || (active && active.key === item.key)) return;
+                labels.push(item.pageLabel || page.title);
+            });
+        });
+        return labels;
+    }
+
+    function updateSubmitWarning() {
+        var warning = document.getElementById('submitMissingWarning');
+        if (!warning) return;
+        var missing = getMissingRecordingLabels();
+        warning.style.display = missing.length ? '' : 'none';
+        warning.textContent = missing.length
+            ? 'Còn ' + missing.length + ' trang chưa có ghi âm: ' + missing.join(', ') + '. Bạn có thể bấm "Xem lại" rồi "Quay lại" để ghi âm bổ sung.'
+            : '';
+    }
+
+    function setSubmitting(submitting) {
+        practiceState.submitting = submitting;
+        var nextBtn = document.getElementById('nextButton');
+        var backBtn = document.getElementById('backButton');
+        if (backBtn) backBtn.disabled = submitting;
+        if (!nextBtn) return;
+        nextBtn.disabled = submitting;
+        if (submitting) {
+            nextBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Đang nộp...';
+        } else {
+            updateNav();
+        }
+    }
+
     async function submitResult(set, partNum) {
-        if (!ensureAccessOrFail()) return;
+        if (practiceState.submitting || !ensureAccessOrFail()) return;
+
+        practiceState.flowId += 1;
+        clearTimer();
+        stopCurrentAudios();
+        setSubmitting(true);
+        setTimerRingStatus('Đang nộp bài...');
 
         try {
             await stopActiveRecording('submit');
 
+            await ensureRecordingsUploaded(collectAllAnswers());
+            // Gom câu trả lời SAU khi upload xong thì mới có link ghi âm. Trước đây gom trước khi
+            // upload nên câu nào chưa kịp upload (nhất là câu cuối) bị nộp lên mà không có link.
             var answers = collectAllAnswers();
-            await ensureRecordingsUploaded(answers);
             var classSet = accessContext && accessContext.classSet ? accessContext.classSet : null;
             var sessionNumber = resolveSessionNumber();
             var sessionKey = buoiId || (sessionNumber ? (resolveBand() + '-' + sessionNumber) : '');
@@ -1806,6 +2000,7 @@
             }
 
             if (!ok) throw new Error('Không thể nộp bài.');
+            setTimerRingStatus('Đã nộp bài.');
 
             var homeworkOk = await submitHomeworkStatus();
             if (!homeworkOk) {
@@ -1826,7 +2021,10 @@
                 window.location.href = buoiId ? 'lop_hoc.html' : 'speaking_cauhoi.html';
             }
         } catch (error) {
+            setTimerRingStatus('Chưa nộp được. Bấm "Nộp bài" để thử lại.');
             alert(error.message || 'Không thể nộp bài.');
+        } finally {
+            setSubmitting(false);
         }
     }
 
@@ -2042,6 +2240,7 @@
                     if (isLast) {
                         var submitModal = document.getElementById('submitModal');
                         if (submitModal && window.bootstrap) {
+                            updateSubmitWarning();
                             new bootstrap.Modal(submitModal).show();
                         } else {
                             submitResult(set, partNum);

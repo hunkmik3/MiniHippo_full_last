@@ -6,20 +6,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mini Hippo - Speaking Practice Part</title>
     <link rel="icon" href="images/favicon.ico" type="image/x-icon">
+    <!-- Cùng font với trang Lớp học (buoi_hoc.html) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/source-sans-3@5.0.12/index.css" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/source-sans-3@5.0.12/600.css" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/source-sans-3@5.0.12/700.css" crossorigin="anonymous">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link rel="stylesheet" href="css/lesson-ui.css">
     <style>
+        body { font-family: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
         .loading-state { min-height: 50vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1rem; }
         .speaking-card { border-radius: 0.85rem; }
         .page-image { width: 100%; max-height: 340px; object-fit: contain; border-radius: 0.75rem; border: 1px solid #cbd5e1; background: #f8fafc; }
         .answer-box { min-height: 130px; resize: vertical; }
         .audio-panel { border: 1px solid #dbe2ea; border-radius: 0.75rem; padding: 1rem; }
         .page-hint { font-size: 0.875rem; color: #475569; }
-        .recording-panel { margin-top: 0.8rem; border: 1px solid #dbe2ea; border-radius: 0.75rem; padding: 0.7rem; background: #f8fafc; }
-        .recording-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-        .recording-status { margin-top: 0.45rem; font-size: 0.84rem; color: #475569; }
-        .recording-audio { width: 100%; margin-top: 0.55rem; display: none; }
+
+        /* Part 1–3: ảnh và vòng đếm giờ giống Lớp học buổi 6/7 (buoi_hoc.html) */
+        .speaking-visuals > div { display: flex; justify-content: center; }
+        .speaking-visuals .page-image { height: auto; }
+        .speaking-visuals-intro > .col-12:only-child .page-image { max-width: 560px; }
+        .speaking-visuals-question > .col-12:only-child .page-image { max-width: 520px; }
+        .speaking-timer-ring { width: 120px; height: 120px; border-radius: 50%; border: 6px solid #e2e8f0; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem; font-size: 2rem; font-weight: 800; color: #1e293b; transition: border-color 0.3s; }
+        .speaking-timer-ring.running { border-color: #2563eb; }
+        .speaking-timer-ring.warning { border-color: #f59e0b; }
+        .speaking-timer-ring.expired { border-color: #ef4444; color: #ef4444; }
+        .speaking-status { text-align: center; font-size: 0.88rem; color: #64748b; margin-bottom: 0.5rem; }
 
         .speaking-part-header {
             display: grid;
@@ -163,8 +175,10 @@
                                 <div class="small mt-2" id="audioStatusLabel"></div>
                             </div>
                             <div id="answerBlock"></div>
+                            <div id="introTimer" class="text-center mt-3" style="display:none;"></div>
                         </div>
                     </div>
+                    <div id="questionTimer" class="text-center mt-3" style="display:none;"></div>
                 </div>
             </section>
         </div>
@@ -186,6 +200,7 @@
                 </div>
                 <div class="modal-body">
                     Bạn đã tới trang cuối. Bạn có muốn nộp bài để admin chấm điểm không?
+                    <div id="submitMissingWarning" class="alert alert-warning small mt-3 mb-0" style="display:none;"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Xem lại</button>
