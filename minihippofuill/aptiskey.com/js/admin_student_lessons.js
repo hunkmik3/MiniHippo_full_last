@@ -354,10 +354,12 @@
                                         <hr>
                                         <h6 class="mb-2">Nội dung Writing</h6>
                                         <div id="student-result-writing-answers"></div>
-                                        <hr>
-                                        <h6 class="mb-2">Sửa lỗi tự động</h6>
-                                        <div id="student-result-auto-writing-summary"></div>
-                                        <div id="student-result-auto-writing"></div>
+                                        <div id="student-result-old-ai">
+                                            <hr>
+                                            <h6 class="mb-2">Sửa lỗi tự động (AI trước đây)</h6>
+                                            <div id="student-result-auto-writing-summary"></div>
+                                            <div id="student-result-auto-writing"></div>
+                                        </div>
                                         <hr>
                                         <h6 class="mb-2">Nhận xét AI</h6>
                                         <div id="student-result-ai-feedback" class="small" style="white-space: pre-wrap; max-height: 280px; overflow-y: auto;"></div>
@@ -431,7 +433,7 @@
         return `${safePart}:${safeKey}`;
     }
 
-    function renderAnswerItems(items = [], partKey = '', questionFeedbackMap = {}) {
+    function renderAnswerItems(items = [], partKey = '', questionFeedbackMap = {}, withAi = false) {
         ensureDisplayStyles();
         if (!Array.isArray(items) || !items.length) {
             return '<div class="text-muted small">Không có dữ liệu câu trả lời.</div>';
@@ -451,6 +453,7 @@
                     </div>
                     ${prompt}
                     <div class="student-result-answer-display">${answerText}</div>
+                    ${withAi && String(item.answer || '').trim() ? window.AiGrading.answerSlot('writing', key) : ''}
                     <div class="mt-2">
                         <label class="form-label small mb-1">Nhận xét câu này</label>
                         <textarea
@@ -477,10 +480,12 @@
             return '<div class="text-muted small">Không có dữ liệu bài làm Writing chi tiết.</div>';
         }
 
-        return sections.map((partKey) => `
+        // Chấm AI chỉ dành cho bài ôn thi (bài Lớp Học / bài test do giáo viên chấm).
+        const withAi = Boolean(window.AiGrading) && !window.AiGrading.isTeacherGraded(metadata);
+        return (withAi ? window.AiGrading.overviewSlot('writing') : '') + sections.map((partKey) => `
             <div class="mb-3">
                 <h6 class="small text-primary mb-2">${escapeHtml(getPartLabel(partKey))}</h6>
-                ${renderAnswerItems(userAnswers[partKey], partKey, questionFeedbackMap)}
+                ${renderAnswerItems(userAnswers[partKey], partKey, questionFeedbackMap, withAi)}
             </div>
         `).join('');
     }
@@ -530,10 +535,13 @@
         if (answersEl) {
             if (result.practice_type === 'writing') {
                 answersEl.innerHTML = renderWritingAnswers(metadata);
+                window.AiGrading?.mount(answersEl, { api: 'practice', result, auto: false });
             } else {
                 answersEl.innerHTML = '<div class="text-muted small">Chi tiết bài làm hiện hỗ trợ tốt nhất cho Writing.</div>';
             }
         }
+        const oldAiEl = document.getElementById('student-result-old-ai');
+        if (oldAiEl) oldAiEl.style.display = metadata.auto_writing_feedback ? '' : 'none';
         const autoSummaryEl = document.getElementById('student-result-auto-writing-summary');
         const autoWritingEl = document.getElementById('student-result-auto-writing');
         if (result.practice_type === 'writing') {

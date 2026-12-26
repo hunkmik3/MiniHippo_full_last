@@ -586,17 +586,11 @@
                 const metadata = savedResult?.metadata && typeof savedResult.metadata === 'object'
                     ? savedResult.metadata
                     : {};
-                const autoStatus = String(metadata.auto_grading_status || '').trim();
+                const aiGrading = Boolean(metadata.ai_grading?.writing);
                 if (doneBodyEl) {
-                    if (autoStatus === 'completed') {
-                        doneBodyEl.textContent = 'Bài Writing đã được sửa lỗi tự động và lưu thành công. Band và điểm hiện để Pending chờ admin xác nhận. Hệ thống sẽ tự động trở lại trang chủ.';
-                    } else if (autoStatus === 'unavailable') {
-                        doneBodyEl.textContent = 'Bài Writing đã được lưu, nhưng môi trường hiện chưa có AI key nên chưa chấm tự động. Bạn vẫn có thể xem lại lịch sử bài học sau.';
-                    } else if (autoStatus === 'failed') {
-                        doneBodyEl.textContent = 'Bài Writing đã được lưu nhưng lần chấm tự động này chưa thành công. Admin vẫn có thể xem và chấm lại trong hệ thống.';
-                    } else {
-                        doneBodyEl.textContent = 'Kết quả Writing đã được lưu. Hệ thống sẽ tự động trở lại trang chủ.';
-                    }
+                    doneBodyEl.textContent = aiGrading
+                        ? 'Đã lưu bài Writing. Dịch vụ AI đang chấm (thường 1–6 phút), bạn xem điểm ước tính và nhận xét ở Lịch sử bài học. Điểm chính thức chờ giáo viên xác nhận.'
+                        : 'Kết quả Writing đã được lưu. Hệ thống sẽ tự động trở lại trang chủ.';
                 }
                 const doneModalEl = document.getElementById('writingDoneModal');
                 if (doneModalEl && window.bootstrap) {
@@ -604,7 +598,7 @@
                 } else {
                     alert('Đã nộp bài thành công.');
                 }
-                scheduleWritingAutoBackHome();
+                scheduleWritingAutoBackHome(aiGrading ? 6000 : undefined);
             }
 
             function blockLegacyAiModals() {

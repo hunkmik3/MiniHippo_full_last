@@ -182,6 +182,8 @@ export async function handleNodeStyleRequest(context) {
 
   const body = await readBody(request);
   const req = buildReq(request, url, route.params, body);
+  // Việc chạy nền sau khi đã trả lời (vd gửi bài đi chấm AI) — Cloudflare giữ tối đa ~30 giây.
+  req.waitUntil = (promise) => context.waitUntil?.(promise);
   const { res, state } = buildRes();
   try {
     await route.handler(req, res);

@@ -9,9 +9,10 @@ function buildGithubPathCandidates(filePath) {
   if (!normalizedPath) return [];
   if (normalizedPath.startsWith(GITHUB_SITE_PREFIX)) return [normalizedPath];
 
+  // Thư mục web trước: thư mục gốc còn sót bản nháp trùng tên.
   return [
-    normalizedPath,
-    `${GITHUB_SITE_PREFIX}${normalizedPath}`
+    `${GITHUB_SITE_PREFIX}${normalizedPath}`,
+    normalizedPath
   ];
 }
 

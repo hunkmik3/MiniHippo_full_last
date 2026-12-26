@@ -19,8 +19,7 @@ import listResults from '../../../server/api/vstep/results/list.js';
 import listMyResults from '../../../server/api/vstep/results/my-list.js';
 import submitResult from '../../../server/api/vstep/results/submit.js';
 import updateResult from '../../../server/api/vstep/results/update.js';
-import gradeWriting from '../../../server/api/vstep/ai/grade-writing.js';
-import gradeSpeaking from '../../../server/api/vstep/ai/grade-speaking.js';
+import gradeWithAi from '../../../server/api/vstep/ai/grade.js';
 import createStudent from '../../../server/api/vstep/students/create.js';
 import listStudents from '../../../server/api/vstep/students/list.js';
 import bulkImportStudents from '../../../server/api/vstep/students/bulk-import.js';
@@ -34,9 +33,8 @@ import {
 import demoVstepCatalog from '../../../server/api/demo/vstep_catalog.js';
 import demoVstepContent from '../../../server/api/demo/vstep_content.js';
 
-// Chấm AI (Grok reasoning + Whisper) có thể mất 60-120s/bài → nới maxDuration.
-// Cần Vercel Pro để >60s; Hobby cap 60s.
-export const config = { maxDuration: 300 };
+// Gửi bài Speaking đi chấm phải chuyển file ghi âm nên có thể mất vài chục giây.
+export const config = { maxDuration: 60 };
 
 const handlers = {
   demo: {
@@ -44,10 +42,7 @@ const handlers = {
     content: demoVstepContent
   },
   ai: {
-    'grade-writing': gradeWriting,
-    grade_writing: gradeWriting,
-    'grade-speaking': gradeSpeaking,
-    grade_speaking: gradeSpeaking
+    grade: gradeWithAi
   },
   assignments: {
     create: createAssignment,

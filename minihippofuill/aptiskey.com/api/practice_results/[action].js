@@ -3,12 +3,10 @@ import list from '../../server/api/practice_results/list.js';
 import myList from '../../server/api/practice_results/my-list.js';
 import submit from '../../server/api/practice_results/submit.js';
 import update from '../../server/api/practice_results/update.js';
-import aiGradeWriting from '../../server/api/practice_results/ai-grade-writing.js';
-import aiGradeSpeaking from '../../server/api/practice_results/ai-grade-speaking.js';
+import aiGrade from '../../server/api/practice_results/ai-grade.js';
 
-// Chấm AI (Grok reasoning + Whisper) có thể mất 60-120s/bài → nới maxDuration.
-// Cần Vercel Pro để >60s; Hobby cap 60s (dùng model nhanh hơn nếu ở Hobby).
-export const config = { maxDuration: 300 };
+// Gửi bài Speaking đi chấm phải chuyển file ghi âm nên có thể mất vài chục giây.
+export const config = { maxDuration: 60 };
 
 const handlers = {
   delete: remove,
@@ -16,10 +14,7 @@ const handlers = {
   'my-list': myList,
   submit,
   update,
-  'ai-grade-writing': aiGradeWriting,
-  ai_grade_writing: aiGradeWriting,
-  'ai-grade-speaking': aiGradeSpeaking,
-  ai_grade_speaking: aiGradeSpeaking
+  'ai-grade': aiGrade
 };
 
 export default async function handler(req, res) {

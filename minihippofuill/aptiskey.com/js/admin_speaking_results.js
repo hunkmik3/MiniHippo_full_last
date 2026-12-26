@@ -184,7 +184,10 @@
             return '<div class="text-muted small">Không có dữ liệu câu trả lời Speaking.</div>';
         }
 
-        return answers.map((item, index) => {
+        // Chấm AI chỉ dành cho bài ôn thi (bài Lớp Học / bài test do giáo viên chấm).
+        const withAi = Boolean(window.AiGrading) && !window.AiGrading.isTeacherGraded(metadata);
+        const hasRecording = answers.some((item) => String(item?.recording_url || '').trim());
+        return (withAi && hasRecording ? window.AiGrading.overviewSlot('speaking') : '') + answers.map((item, index) => {
             // Bài Part 1–3 chỉ ghi âm, không có phần gõ tay → không hiện "—" / "0 từ".
             const answerText = escapeHtml(item.answer || '').replace(/\n/g, '<br>');
             const recordingUrl = typeof item.recording_url === 'string' ? item.recording_url.trim() : '';
@@ -207,6 +210,7 @@
                     ${item.prompt ? `<div class="small text-muted mb-1">${escapeHtml(item.prompt)}</div>` : ''}
                     ${answerText ? `<div>${answerText}</div>` : ''}
                     ${recordingPlayer}
+                    ${withAi && recordingUrl && item.key ? window.AiGrading.answerSlot('speaking', item.key) : ''}
                 </div>
             `;
         }).join('');
@@ -293,6 +297,7 @@
         const answersEl = document.getElementById('sr-answers');
         if (answersEl) {
             answersEl.innerHTML = renderAnswerBlocks(metadata);
+            window.AiGrading?.mount(answersEl, { api: 'practice', result, auto: false });
         }
 
         const bandInput = document.getElementById('sr-admin-band');

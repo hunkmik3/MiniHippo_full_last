@@ -3,6 +3,7 @@ import { verifyUserRequest } from '../../_utils/auth.js';
 import { insertInto, selectFrom, updateTable } from '../../_utils/supabase.js';
 import { normalizeContentKind, normalizeFlow, vstepSchemaErrorResponse } from '../_utils.js';
 import { loadLophocGroupContext } from '../_onthi_groups.js';
+import { startGradingInBackground, withInitialGradingState } from '../../_utils/aiGradingJobs.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -132,7 +133,7 @@ export default async function handler(req, res) {
       metadata.assignment_submitted_overdue = Number.isFinite(dueAt) ? dueAt < Date.now() : false;
     }
 
-    const [record] = await insertInto('vstep_results', [{
+    const [record] = await insertInto('vstep_results', [withInitialGradingState('vstep_results', {
       student_id: student?.id || null,
       user_id: authResult.user.id,
       content_id: content.id,
@@ -148,7 +149,10 @@ export default async function handler(req, res) {
         : null,
       device_id: req.headers['x-device-id'] || req.headers['X-Device-Id'] || null,
       metadata
-    }]);
+    })]);
+
+    // Writing/Speaking: gửi đi chấm AI sau khi đã lưu bài, chạy nền.
+    startGradingInBackground(req, 'vstep_results', record);
 
     if (assignment?.id) {
       await updateTable('vstep_assignments', [{ column: 'id', value: assignment.id }], {

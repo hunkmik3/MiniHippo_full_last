@@ -2001,6 +2001,11 @@
 
             if (!ok) throw new Error('Không thể nộp bài.');
             setTimerRingStatus('Đã nộp bài.');
+            // Bài ôn thi được gửi đi chấm AI ngay khi nộp (bài Lớp học thì không).
+            var doneText = document.getElementById('speakingDoneText');
+            if (doneText && ok.metadata && ok.metadata.ai_grading && ok.metadata.ai_grading.speaking) {
+                doneText.textContent = 'Đã nộp bài Speaking. Dịch vụ AI đang chấm (thường 1–6 phút), bạn xem điểm ước tính và nhận xét ở Lịch sử bài học. Điểm chính thức chờ giáo viên xác nhận.';
+            }
 
             var homeworkOk = await submitHomeworkStatus();
             if (!homeworkOk) {

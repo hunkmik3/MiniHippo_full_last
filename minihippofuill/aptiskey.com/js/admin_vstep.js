@@ -118,7 +118,6 @@
     const state = {
         editingId: '',
         editingClassId: '',
-        activeResultId: '',
         currentPanel: PAGE.defaultPanel,
         currentFlow: PAGE.forceFlow || 'practice',
         sets: [],
@@ -3870,6 +3869,19 @@
         `;
     }
 
+    // Chỗ hiện điểm ước tính + nhận xét AI, js/ai_grading.js điền vào (mountAiGrading).
+    function aiOverviewSlot(skill, hasAnswer) {
+        return hasAnswer && window.AiGrading ? window.AiGrading.overviewSlot(skill) : '';
+    }
+
+    function aiAnswerSlot(skill, key, hasAnswer) {
+        return hasAnswer && window.AiGrading ? window.AiGrading.answerSlot(skill, key) : '';
+    }
+
+    function mountAiGrading(root, result) {
+        window.AiGrading?.mount(root, { api: 'vstep', result, auto: false });
+    }
+
     function buildResultModalWritingSection(metadata) {
         const answers = collectWritingAnswersFromMetadata(metadata);
         if (!answers.length) return '';
@@ -3879,10 +3891,12 @@
                 ${item.prompt ? `<div class="text-muted mb-2" style="font-size:0.82rem;">${escapeHtml(item.prompt)}</div>` : ''}
                 <div class="answer">${escapeHtml(item.answer || '(Học viên chưa nhập bài)')}</div>
                 <div class="text-muted mt-2" style="font-size:0.78rem;">Số từ: ${escapeHtml(String(item.wordCount || 0))}</div>
+                ${aiAnswerSlot('writing', index, Boolean(String(item.answer || '').trim()))}
             </div>
         `).join('');
         return `
             <div class="submission-detail-section-title"><i class="bi bi-pencil-square"></i>Writing</div>
+            ${aiOverviewSlot('writing', answers.some((item) => String(item.answer || '').trim()))}
             ${cards}
         `;
     }
@@ -3906,11 +3920,13 @@
                             </audio>
                         </div>
                     ` : '<div class="text-muted mt-2" style="font-size:0.78rem;">Không có file ghi âm.</div>'}
+                    ${aiAnswerSlot('speaking', item.key, Boolean(recordingUrl && item.key))}
                 </div>
             `;
         }).join('');
         return `
             <div class="submission-detail-section-title"><i class="bi bi-mic"></i>Speaking</div>
+            ${aiOverviewSlot('speaking', entries.some((item) => item?.recordingUrl || item?.recording_url))}
             ${cards}
         `;
     }
@@ -4014,38 +4030,9 @@
         `;
     }
 
-    // Render diff {-sai-}{+đúng+} của AI grading thành del/ins màu (clone LexiBot).
-    function renderAiDiffText(diffText) {
-        return escapeHtml(diffText)
-            .replace(/\{-([\s\S]*?)-\}/g, '<del class="vstep-ai-del">$1</del>')
-            .replace(/\{\+([\s\S]*?)\+\}/g, '<ins class="vstep-ai-ins">$1</ins>')
-            .replace(/\r?\n/g, '<br>');
-    }
-
-    function buildAiGradingBlock(grading, options = {}) {
-        if (!grading) return '';
-        return `
-            <div class="p-2 border rounded mt-2" style="background:#f6f9ff;">
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                    <span class="badge bg-primary"><i class="bi bi-robot me-1"></i>AI sửa lỗi${(grading.corrections || []).length ? ` — ${grading.corrections.length} lỗi` : ''}</span>
-                </div>
-                ${grading.transcript && options.showTranscript ? `
-                    <details class="mb-1"><summary class="small fw-semibold">Transcript</summary>
-                    <div class="p-2 bg-white border rounded small mt-1">${escapeHtml(grading.transcript)}</div></details>
-                ` : ''}
-                ${grading.diffText ? `
-                    <div class="small fw-semibold mt-1">Bài sửa lỗi:</div>
-                    <div class="p-2 bg-white border rounded small vstep-ai-diff">${renderAiDiffText(grading.diffText)}</div>
-                ` : ''}
-                ${grading.feedback ? `<div class="small mt-2"><strong>Nhận xét AI:</strong> ${escapeHtml(grading.feedback)}</div>` : ''}
-            </div>
-        `;
-    }
-
     function buildWritingAnswerSection(metadata) {
         const answers = collectWritingAnswersFromMetadata(metadata);
         if (!answers.length) return '';
-        const aiWriting = metadata?.ai_writing || {};
         const cards = answers.map((item, index) => `
             <article class="vstep-result-answer-card">
                 <div class="vstep-result-answer-head">
@@ -4055,19 +4042,13 @@
                 ${item.title ? `<div class="vstep-result-answer-subtitle">${escapeHtml(item.title)}</div>` : ''}
                 ${item.prompt ? `<div class="vstep-result-answer-prompt">${escapeHtml(item.prompt)}</div>` : ''}
                 <div class="vstep-result-answer-body">${escapeHtml(item.answer || '(Học viên chưa nhập bài)')}</div>
-                ${buildAiGradingBlock(aiWriting[String(index)])}
-                ${!aiWriting[String(index)] && String(item.answer || '').trim() ? `
-                    <button type="button" class="btn btn-sm btn-outline-primary mt-2 vstep-admin-ai-grade-btn"
-                        data-kind="writing" data-part="${index}">
-                        <i class="bi bi-robot me-1"></i>Chấm AI + sửa lỗi
-                    </button>
-                    <span class="small text-muted ms-2 vstep-admin-ai-status"></span>
-                ` : ''}
+                ${aiAnswerSlot('writing', index, Boolean(String(item.answer || '').trim()))}
             </article>
         `).join('');
         return `
             <section class="vstep-result-section">
                 <div class="vstep-result-section-title"><i class="bi bi-pencil-square"></i><span>Bài làm Writing</span></div>
+                ${aiOverviewSlot('writing', answers.some((item) => String(item.answer || '').trim()))}
                 ${cards}
             </section>
         `;
@@ -4076,7 +4057,6 @@
     function buildSpeakingAnswerSection(metadata) {
         const entries = collectSpeakingEntriesFromMetadata(metadata);
         if (!entries.length) return '';
-        const aiSpeaking = metadata?.ai_speaking || {};
         const cards = entries.map((item, index) => {
             const recordingUrl = normalizeMediaUrl(item?.recording_url || item?.recordingUrl || item?.audio_url || item?.audioUrl);
             const transcript = String(item?.answer || item?.transcript || '').trim();
@@ -4097,20 +4077,14 @@
                             </audio>
                         </div>
                     ` : ''}
-                    ${buildAiGradingBlock(aiSpeaking[partKey], { showTranscript: true })}
-                    ${!aiSpeaking[partKey] && recordingUrl ? `
-                        <button type="button" class="btn btn-sm btn-outline-primary mt-2 vstep-admin-ai-grade-btn"
-                            data-kind="speaking" data-part="${escapeHtml(partKey)}">
-                            <i class="bi bi-robot me-1"></i>Chấm AI + sửa lỗi
-                        </button>
-                        <span class="small text-muted ms-2 vstep-admin-ai-status"></span>
-                    ` : ''}
+                    ${aiAnswerSlot('speaking', partKey, Boolean(recordingUrl))}
                 </article>
             `;
         }).join('');
         return `
             <section class="vstep-result-section">
                 <div class="vstep-result-section-title"><i class="bi bi-mic"></i><span>File nộp Speaking</span></div>
+                ${aiOverviewSlot('speaking', entries.some((item) => item?.recordingUrl || item?.recording_url))}
                 ${cards}
             </section>
         `;
@@ -4119,7 +4093,6 @@
     function showResultDetail(id) {
         const result = state.results.find(item => String(item.id) === String(id));
         if (!result) return;
-        state.activeResultId = String(id);
         const user = userMap()[result.user_id] || {};
         const metadata = result.metadata || {};
 
@@ -4132,6 +4105,7 @@
             refs.resultModalMeta.innerHTML = buildResultModalMeta(result, user);
             refs.resultModalContent.innerHTML = buildResultModalSections(result) || '<div class="text-muted">Bài nộp này chưa có dữ liệu chi tiết Writing/Speaking.</div>';
             refs.resultModalGrading.innerHTML = buildResultGradeForm(result);
+            mountAiGrading(refs.resultModalContent, result);
             refs.resultModalSaveBtn?.replaceWith(refs.resultModalSaveBtn.cloneNode(true));
             refs.resultModalSaveBtn = $('saveVstepGradeBtnModal');
             refs.resultModalSaveBtn?.addEventListener('click', () => saveManualGrade(result.id));
@@ -4170,6 +4144,7 @@
             ${photoHtml}
         `;
         $('saveVstepGradeBtn')?.addEventListener('click', () => saveManualGrade(result.id));
+        mountAiGrading(refs.resultDetail, result);
     }
 
     async function saveManualGrade(id) {
@@ -4215,44 +4190,6 @@
             if (status) status.textContent = error.message;
         }
     }
-
-    // Chấm AI writing/speaking từ result detail (event delegation vì nút render
-    // động trong modal/aside). resultId lấy từ state.activeResultId.
-    document.addEventListener('click', async (event) => {
-        const btn = event.target.closest('.vstep-admin-ai-grade-btn');
-        if (!btn) return;
-        const resultId = state.activeResultId;
-        if (!resultId) return;
-        btn.disabled = true;
-        const statusEl = btn.parentElement?.querySelector('.vstep-admin-ai-status');
-        if (statusEl) statusEl.textContent = 'AI đang chấm... (10-30 giây)';
-        try {
-            const kind = btn.dataset.kind;
-            const endpoint = kind === 'speaking' ? '/api/vstep/ai/grade-speaking' : '/api/vstep/ai/grade-writing';
-            const body = kind === 'speaking'
-                ? { resultId, partKey: btn.dataset.part }
-                : { resultId, partIndex: Number(btn.dataset.part) };
-            const data = await fetchJson(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-            // Cập nhật state.results để render lại có AI grading mới.
-            const result = state.results.find(r => String(r.id) === String(resultId));
-            if (result && data.grading) {
-                result.metadata = result.metadata || {};
-                if (kind === 'speaking') {
-                    result.metadata.ai_speaking = { ...(result.metadata.ai_speaking || {}), [btn.dataset.part]: data.grading };
-                } else {
-                    result.metadata.ai_writing = { ...(result.metadata.ai_writing || {}), [String(btn.dataset.part)]: data.grading };
-                }
-            }
-            showResultDetail(resultId);
-        } catch (error) {
-            if (statusEl) statusEl.textContent = 'Lỗi: ' + error.message;
-            btn.disabled = false;
-        }
-    });
 
     function showPanel(panel) {
         state.currentPanel = panel;

@@ -130,9 +130,11 @@ export async function upsertInto(table, payload, options = {}) {
   });
 }
 
-export async function updateTable(table, filters, payload) {
+// columns: chỉ trả về các cột này sau khi ghi (mặc định cả dòng) — đỡ tải lại metadata nặng.
+export async function updateTable(table, filters, payload, { columns } = {}) {
   const params = filters
-    .map(({ column, operator = 'eq', value }) => `${column}=${operator}.${encodeURIComponent(value)}`)
+    .map(({ column, operator = 'eq', value }) => `${encodeURIComponent(column)}=${operator}.${encodeURIComponent(value)}`)
+    .concat(columns ? `select=${columns}` : [])
     .join('&');
   return supabaseFetch(`/rest/v1/${table}?${params}`, {
     method: 'PATCH',

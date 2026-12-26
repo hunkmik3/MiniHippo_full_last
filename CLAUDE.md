@@ -18,7 +18,7 @@ Ung dung chinh nam trong `minihippofuill/aptiskey.com`. Thu muc goc la ban mirro
 - Storage:
   - Lesson JS va media fallback: GitHub Contents API.
   - Media optional: Cloudflare R2 qua `@aws-sdk/client-s3`.
-- AI/Feedback: `server/api/_utils/ai.js` ho tro Anthropic/OpenAI/Gemini; LanguageTool ho tro sua loi writing.
+- Cham AI Writing/Speaking: API doi tac (`server/api/_utils/partnerGrading.js` + `aiGradingJobs.js`), giao dien chung `js/ai_grading.js`. `server/api/_utils/ai.js` (xAI/OpenAI/Gemini...) chi con dung cho `/api/ask`.
 - Package manager: npm. `package.json` chinh nam o `minihippofuill/aptiskey.com`.
 
 ## Cau truc thu muc quan trong
@@ -27,7 +27,7 @@ Ung dung chinh nam trong `minihippofuill/aptiskey.com`. Thu muc goc la ban mirro
 - `minihippofuill/aptiskey.com/js/`: frontend logic, lesson data sinh san, admin tools.
 - `minihippofuill/aptiskey.com/api/`: Vercel route entrypoints va dispatcher.
 - `minihippofuill/aptiskey.com/server/api/`: logic API that su duoc import boi dispatcher.
-- `minihippofuill/aptiskey.com/server/api/_utils/`: auth, Supabase, device, R2, AI, writing auto grade.
+- `minihippofuill/aptiskey.com/server/api/_utils/`: auth, Supabase, device, R2, cham AI.
 - `minihippofuill/aptiskey.com/css/`: style chung va style module.
 - `minihippofuill/aptiskey.com/audio/`: audio tinh va speaking submissions da duoc luu.
 - `minihippofuill/aptiskey.com/SUPABASE_*.sql`: migration/schema cho practice va VSTEP.
@@ -55,7 +55,7 @@ Server nay doc `.env.local` o thu muc goc repo va mac dinh chay `http://localhos
 Test hien co:
 
 ```bash
-node --test minihippofuill/aptiskey.com/server/api/_utils/writingAutoGrade.test.js
+node --test minihippofuill/aptiskey.com/server/api/_utils/aiGradingJobs.test.js
 ```
 
 Khong thay script build/lint/test tong quat trong `package.json`.
@@ -84,8 +84,7 @@ Optional:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
 - `OPENAI_API_KEY`, `OPENAI_MODEL`
 - `GEMINI_API_KEY`, `GEMINI_MODEL`
-- `LANGUAGETOOL_API_URL`, `LANGUAGETOOL_API_KEY`
-- `WRITING_ALLOW_LANGUAGETOOL_FALLBACK`
+- `GRADING_API_URL`, `GRADING_API_USERNAME`, `GRADING_API_PASSWORD`: API cham bai cua doi tac (thieu thi khong cham AI, nop bai van binh thuong)
 
 Luu y bao mat: mot so file tai lieu/test hien dang co hardcoded Supabase URL/key; can coi la thong tin nhay cam neu repo public.
 
@@ -162,7 +161,7 @@ Lop Hoc hien luu lop trong `practice_sets` voi logical type `homework_class` tro
   - Lesson_exam yeu cau assignment active; submit se dong assignment.
 - Writing:
   - Legacy writing JS goi `/api/ask` de cham/sua bang AI.
-  - Practice writing submit qua `practice_results/submit` co auto-grade server-side trong `writingAutoGrade.js`.
+  - Writing/Speaking on thi (Aptis + VSTEP): nop xong gui cham nen, trang thai o `metadata.ai_grading`, nhan xet tung cau o `metadata.ai_writing`/`ai_speaking`. Doi tac cham 1-6 phut nen trang lich su/admin tu hoi `/api/practice_results/ai-grade`, `/api/vstep/ai/grade`. Bai Lop Hoc va bai test Aptis do giao vien cham, khong gui AI. Han muc 200 bai/ngay.
 - Speaking:
   - Ghi am upload qua `/api/upload-speaking-recording` hoac `/api/upload-audio` speaking submissions path.
 
@@ -181,8 +180,8 @@ Lop Hoc hien luu lop trong `practice_sets` voi logical type `homework_class` tro
 - `ADMIN_SETUP_GUIDE.md` va cac file test co hardcoded Supabase keys. Can rotate key neu da public.
 - `/api/ask` khong yeu cau auth/rate limit trong code hien tai, co rui ro bi lam dung AI API.
 - `practice_sets/list` va `lessons/list` public va doc toan bo danh sach truoc khi filter; can can nhac auth/pagination neu du lieu nhay cam hoac lon.
-- Nhieu file frontend rat lon va nhieu trach nhiem: `admin_lop_hoc.js`, `buoi_hoc.js`, `admin_upload_v2.js`, `admin_upload_listening.js`, `writingAutoGrade.js`.
+- Nhieu file frontend rat lon va nhieu trach nhiem: `admin_lop_hoc.js`, `buoi_hoc.js`, `admin_upload_v2.js`, `admin_upload_listening.js`.
 - Mot so admin page/tool khong load `auth.js`/`requireAdmin` truc tiep; API van chan admin, nhung UI guard khong dong nhat.
 - Upload reading lesson tu `admin_upload_v2.js` khong gui `part`; backend suy ra reading part bang number trong khi migration yeu cau text. Can kiem tra khi sua luong upload.
 - Device quota co thao tac select roi update/insert rieng le, co the race condition khi dang nhap dong thoi.
-- Test coverage rat mong: chi thay `writingAutoGrade.test.js` va cac script test thu cong Supabase.
+- Test coverage rat mong: chi thay `aiGradingJobs.test.js` va cac script test thu cong Supabase.

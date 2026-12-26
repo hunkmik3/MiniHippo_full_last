@@ -1,0 +1,300 @@
+// ===================================================================
+// Hiển thị kết quả chấm AI (Writing/Speaking) — dùng chung cho Lịch sử bài học,
+// Lịch sử VSTEP và các trang admin.
+//
+// Trang gọi chèn chỗ trống vào HTML của mình rồi gọi mount():
+//   AiGrading.overviewSlot('writing')        điểm ước tính + nhận xét chung + trạng thái
+//   AiGrading.answerSlot('writing', key)     nhận xét từng câu
+//   AiGrading.mount(root, { api, result, auto })
+// auto = true: chưa chấm thì gửi chấm luôn. auto = false (admin): hiện nút "Chấm AI".
+// Đối tác chấm 1–6 phút nên trang tự hỏi lại 10 giây/lần khi đang mở.
+// ===================================================================
+(() => {
+    const ENDPOINTS = {
+        practice: '/api/practice_results/ai-grade',
+        vstep: '/api/vstep/ai/grade'
+    };
+    const BUCKETS = { writing: 'ai_writing', speaking: 'ai_speaking' };
+    const FINISHED = ['completed', 'needs_review'];
+    const POLL_MS = 10 * 1000;
+    const MAX_POLL_MS = 20 * 60 * 1000;
+
+    const LABELS = {
+        task_fulfilment: 'Đáp ứng yêu cầu đề',
+        task: 'Đáp ứng yêu cầu đề',
+        taskFulfilment: 'Đáp ứng yêu cầu đề',
+        organisation: 'Bố cục, liên kết ý',
+        cohesion_register: 'Liên kết ý, văn phong',
+        discourse_management: 'Phát triển ý',
+        vocabulary: 'Từ vựng',
+        grammar: 'Ngữ pháp',
+        language: 'Ngôn ngữ',
+        pronunciation: 'Phát âm',
+        fluency: 'Độ trôi chảy',
+        fluencyCohesion: 'Độ trôi chảy, liên kết ý',
+        scoreReason: 'Lý do cho điểm',
+        nextStep: 'Nên luyện tiếp'
+    };
+    const PART_NOTES = ['scoreReason', 'taskFulfilment', 'grammar', 'vocabulary', 'language',
+        'pronunciation', 'fluencyCohesion', 'organisation', 'nextStep'];
+
+    function escapeHtml(value) {
+        return String(value === undefined || value === null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function multiline(value) {
+        return escapeHtml(value).replace(/\r?\n/g, '<br>');
+    }
+
+    function authHeaders() {
+        const headers = { 'Content-Type': 'application/json' };
+        if (typeof window.buildAuthorizedHeaders === 'function') return window.buildAuthorizedHeaders(headers);
+        const token = typeof getAuthToken === 'function' ? getAuthToken() : localStorage.getItem('auth_token');
+        const withToken = { ...headers, Authorization: `Bearer ${token || ''}` };
+        return typeof buildDeviceHeaders === 'function' ? buildDeviceHeaders(withToken) : withToken;
+    }
+
+    // ---------- Nhận xét từng câu ----------
+
+    const DEL = 'background:#fde8e8;color:#c0392b;text-decoration:line-through;border-radius:2px;padding:0 2px;';
+    const INS = 'background:#e6f7ec;color:#1e7e34;text-decoration:underline;border-radius:2px;padding:0 2px;';
+
+    function renderDiff(diffText) {
+        return escapeHtml(diffText)
+            .replace(/\{-([\s\S]*?)-\}/g, `<del style="${DEL}">$1</del>`)
+            .replace(/\{\+([\s\S]*?)\+\}/g, ` <ins style="${INS}">$1</ins>`)
+            .replace(/\r?\n/g, '<br>');
+    }
+
+    function renderList(title, items, color) {
+        if (!Array.isArray(items) || !items.length) return '';
+        return `<div class="small mt-2"><strong style="color:${color};">${title}</strong>
+            <ul class="mb-0 ps-3">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`;
+    }
+
+    function renderCriteria(criteria) {
+        if (!Array.isArray(criteria) || !criteria.length) return '';
+        return `<details class="mt-2"><summary class="small fw-semibold">Nhận xét theo tiêu chí</summary>
+            ${criteria.map((item) => `
+                <div class="small py-1 border-bottom">
+                    <strong>${escapeHtml(LABELS[item.key] || item.key)}${item.score === undefined ? '' : `: ${escapeHtml(item.score)}/10`}</strong>
+                    ${item.comment ? `<div class="text-muted">${escapeHtml(item.comment)}</div>` : ''}
+                </div>`).join('')}</details>`;
+    }
+
+    // grading: dạng của aiGradingJobs, hoặc dạng cũ (AI trước đây) đã lưu trong bài.
+    function renderAnswer(grading) {
+        if (!grading) return '';
+        const corrections = Array.isArray(grading.corrections) ? grading.corrections : [];
+        const errors = corrections.filter((item) => item.kind !== 'improvement').length;
+        const sample = grading.improvedVersion || grading.sampleAnswer;
+        return `
+            <div class="p-2 border rounded mt-2 text-start" style="background:#f6f9ff;">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="badge bg-primary"><i class="bi bi-robot me-1"></i>AI nhận xét${errors ? ` — ${errors} lỗi` : ''}</span>
+                    ${grading.source === 'partner' && grading.score !== undefined
+                        ? `<span class="badge bg-light text-dark border">Ước tính ${escapeHtml(grading.score)}/10</span>` : ''}
+                </div>
+                ${grading.transcript ? `
+                    <details class="mb-1" ${grading.diffText ? '' : 'open'}><summary class="small fw-semibold">AI nghe được</summary>
+                    <div class="p-2 bg-white border rounded small mt-1">${multiline(grading.transcript)}</div></details>` : ''}
+                ${grading.diffText ? `
+                    <div class="small fw-semibold mt-1">Bài sửa lỗi (đỏ = sai, xanh = sửa đúng):</div>
+                    <div class="p-2 bg-white border rounded small" style="line-height:1.8;">${renderDiff(grading.diffText)}</div>` : ''}
+                ${grading.feedback ? `<div class="small mt-2"><strong>Nhận xét:</strong> ${multiline(grading.feedback)}</div>` : ''}
+                ${renderList('Điểm tốt', grading.strengths, '#1e7e34')}
+                ${renderList('Cần cải thiện', grading.improvements, '#b35c00')}
+                ${corrections.length ? `
+                    <details class="mt-2"><summary class="small fw-semibold">Danh sách lỗi & giải thích (${corrections.length})</summary>
+                    ${corrections.map((item) => `
+                        <div class="small py-1 border-bottom">
+                            <del style="color:#c0392b;">${escapeHtml(item.original)}</del>
+                            → <ins style="color:#1e7e34;text-decoration:underline;">${escapeHtml(item.corrected)}</ins>
+                            ${item.kind === 'improvement' ? '<span class="badge bg-light text-dark border ms-1">gợi ý viết hay hơn</span>' : ''}
+                            ${item.explanation ? `<div class="text-muted">${escapeHtml(item.explanation)}</div>` : ''}
+                        </div>`).join('')}</details>` : ''}
+                ${renderCriteria(grading.source === 'partner' ? grading.criteria : null)}
+                ${sample ? `
+                    <details class="mt-2"><summary class="small fw-semibold">Bài mẫu tham khảo</summary>
+                    <div class="p-2 bg-white border rounded small mt-1" style="white-space:pre-wrap;">${escapeHtml(sample)}</div></details>` : ''}
+            </div>`;
+    }
+
+    // ---------- Điểm ước tính + trạng thái ----------
+
+    function levelText(level) {
+        return level === 'below_b1' ? 'Dưới B1' : level;
+    }
+
+    function renderPart(part) {
+        const notes = PART_NOTES.filter((key) => part[key]);
+        const score = part.score === undefined ? 'chưa đủ căn cứ chấm điểm' : `${part.score}/${part.maxScore}`;
+        return `
+            <details class="mt-1 border rounded bg-white px-2 py-1">
+                <summary class="small"><strong>Part ${escapeHtml(part.part)}</strong> — ${escapeHtml(score)}</summary>
+                ${part.summary ? `<div class="small mt-1">${multiline(part.summary)}</div>` : ''}
+                ${notes.map((key) => `<div class="small mt-1"><strong>${LABELS[key]}:</strong> ${multiline(part[key])}</div>`).join('')}
+                ${renderList('Nên ưu tiên', part.priorities, '#b35c00')}
+            </details>`;
+    }
+
+    function renderOverview(state) {
+        const overview = state.overview || {};
+        const parts = Array.isArray(overview.parts) ? overview.parts : [];
+        const badges = [
+            overview.score !== undefined
+                ? `<span class="badge bg-primary fs-6">${escapeHtml(overview.score)}/${escapeHtml(overview.maxScore)}</span>` : '',
+            overview.level ? `<span class="badge bg-info text-dark fs-6">${escapeHtml(levelText(overview.level))}</span>` : ''
+        ].join(' ');
+        return `
+            <div class="p-3 border rounded mb-2 text-start" style="background:#f6f9ff;">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <strong><i class="bi bi-robot me-1"></i>Điểm AI ước tính</strong>
+                    ${badges || '<span class="small text-muted">AI chưa đủ căn cứ để cho điểm tổng.</span>'}
+                </div>
+                ${state.status === 'needs_review' ? '<div class="small mt-1" style="color:#b35c00;">AI chưa đủ căn cứ để chấm trọn vẹn bài này, bạn tham khảo phần nhận xét bên dưới.</div>' : ''}
+                ${state.note ? `<div class="small mt-1" style="color:#b35c00;">${escapeHtml(state.note)}</div>` : ''}
+                ${overview.summary ? `<div class="small mt-2">${multiline(overview.summary)}</div>` : ''}
+                ${renderList('Nên ưu tiên', overview.priorities, '#b35c00')}
+                ${renderCriteria(overview.criteria && overview.criteria.some((item) => item.score !== undefined) ? overview.criteria : null)}
+                ${parts.length ? `<div class="mt-2">${parts.map(renderPart).join('')}</div>` : ''}
+                <div class="small text-muted mt-2">Điểm do dịch vụ AI ước tính để luyện tập, không phải điểm chính thức.</div>
+            </div>`;
+    }
+
+    function box(html, icon = 'bi-robot') {
+        return `<div class="p-2 border rounded mb-2 small text-start" style="background:#f8f9fa;"><i class="bi ${icon} me-1"></i>${html}</div>`;
+    }
+
+    function button(label) {
+        return `<button type="button" class="btn btn-sm btn-outline-primary ms-2" data-ai-start>${label}</button>`;
+    }
+
+    // Trạng thái chưa có kết quả → câu thông báo.
+    function renderStatus(state, { auto, hasOldGrading }) {
+        const status = state?.status;
+        if (['sending', 'queued', 'processing'].includes(status)) {
+            return box('<span class="spinner-border spinner-border-sm me-1"></span>AI đang chấm bài, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', 'bi-robot');
+        }
+        if (status === 'error') return box('Chưa gửi được bài sang hệ thống chấm AI, đang tự thử lại...', 'bi-arrow-repeat');
+        if (status === 'limit') return box('Hôm nay hệ thống đã hết lượt chấm AI. Mở lại bài này từ ngày mai để AI chấm.', 'bi-hourglass-split');
+        if (status === 'unsupported') return box('Đề này chưa có trong danh mục chấm AI, giáo viên sẽ chấm và nhận xét.', 'bi-info-circle');
+        if (status === 'failed') {
+            if (state.code === 'recording_unreadable') return box('AI không đọc được file ghi âm của bài này, giáo viên sẽ chấm và nhận xét.', 'bi-exclamation-circle');
+            return box(`AI chưa chấm được bài này.${button('Chấm lại')}`, 'bi-exclamation-circle');
+        }
+        if (auto) return hasOldGrading ? '' : box('<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi bài cho AI chấm...', 'bi-robot');
+        return box(`${hasOldGrading ? 'Nhận xét bên dưới là của AI trước đây.' : 'Bài này chưa được AI chấm.'}${button('Chấm AI')}`);
+    }
+
+    // Bài Lớp Học và bài test Aptis do giáo viên chấm, không dùng AI.
+    function isTeacherGraded(metadata) {
+        return ['homework', 'aptis_test'].includes(String(metadata?.submission_kind || '').toLowerCase());
+    }
+
+    // ---------- Gắn vào trang ----------
+
+    let activeWatch = null;
+
+    function overviewSlot(skill) {
+        return `<div data-ai-overview="${escapeHtml(skill)}"></div>`;
+    }
+
+    function answerSlot(skill, key) {
+        return `<div data-ai-answer="${escapeHtml(skill)}" data-ai-key="${escapeHtml(key)}"></div>`;
+    }
+
+    function stop() {
+        if (!activeWatch) return;
+        activeWatch.stopped = true;
+        clearTimeout(activeWatch.timer);
+        activeWatch = null;
+    }
+
+    // result.metadata được cập nhật tại chỗ khi có kết quả mới (mở lại không phải tải lại).
+    function mount(root, { api, result, auto = true } = {}) {
+        stop();
+        if (!root || !result?.id || !ENDPOINTS[api]) return;
+        const watch = { stopped: false, timer: null, startedAt: Date.now() };
+        activeWatch = watch;
+        const metadata = result.metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
+        const answerSlots = [...root.querySelectorAll('[data-ai-answer]')];
+        const skills = [...new Set(answerSlots.map((slot) => slot.dataset.aiAnswer))];
+        if (!skills.length) return;
+
+        const gradingOf = (skill, key) => (metadata[BUCKETS[skill]] || {})[key];
+        const slotsOf = (skill) => answerSlots.filter((slot) => slot.dataset.aiAnswer === skill);
+        const stateOf = (skill) => (metadata.ai_grading || {})[skill];
+        const hasOldGrading = (skill) => slotsOf(skill).some((slot) => gradingOf(skill, slot.dataset.aiKey));
+        const allGraded = (skill) => slotsOf(skill).every((slot) => gradingOf(skill, slot.dataset.aiKey));
+        const isPending = (state) => ['sending', 'queued', 'processing', 'error'].includes(state?.status);
+
+        const paint = (message = '') => {
+            answerSlots.forEach((slot) => {
+                slot.innerHTML = renderAnswer(gradingOf(slot.dataset.aiAnswer, slot.dataset.aiKey));
+            });
+            root.querySelectorAll('[data-ai-overview]').forEach((slot) => {
+                const skill = slot.dataset.aiOverview;
+                if (!skills.includes(skill)) return;
+                const state = stateOf(skill);
+                if (FINISHED.includes(state?.status)) slot.innerHTML = renderOverview(state);
+                else if (message && !hasOldGrading(skill)) slot.innerHTML = box(message, 'bi-exclamation-circle');
+                else slot.innerHTML = renderStatus(state, { auto: auto && !message, hasOldGrading: hasOldGrading(skill) });
+                slot.querySelector('[data-ai-start]')?.addEventListener('click', () => request('start'));
+            });
+        };
+
+        const schedule = () => {
+            if (watch.stopped || !skills.some((skill) => isPending(stateOf(skill)))) return;
+            if (Date.now() - watch.startedAt > MAX_POLL_MS) return;
+            watch.timer = setTimeout(tick, POLL_MS);
+        };
+
+        const tick = () => {
+            // Đóng khung chi tiết (root bị gỡ hoặc ẩn đi) thì thôi hỏi.
+            if (watch.stopped || !root.isConnected || !root.getClientRects().length) return;
+            if (document.hidden) { schedule(); return; }
+            request('ensure');
+        };
+
+        async function request(action) {
+            clearTimeout(watch.timer);
+            if (action === 'start') {
+                root.querySelectorAll('[data-ai-start]').forEach((item) => { item.disabled = true; });
+            }
+            let message = '';
+            try {
+                const response = await fetch(ENDPOINTS[api], {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({ resultId: result.id, action })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Không lấy được kết quả chấm AI.');
+                if (Object.keys(data.states || {}).length) metadata.ai_grading = data.states;
+                Object.entries(data.answers || {}).forEach(([skill, answers]) => { metadata[BUCKETS[skill]] = answers; });
+                if (!Object.keys(data.states || {}).length && !skills.some(hasOldGrading)) {
+                    message = 'Bài này không có dữ liệu để AI chấm.';
+                }
+            } catch (error) {
+                // Đang chờ kết quả mà rớt mạng → giữ nguyên thông báo, lần hỏi sau thử lại.
+                if (!skills.some((skill) => isPending(stateOf(skill)))) message = escapeHtml(error.message);
+            }
+            if (watch.stopped) return;
+            paint(message);
+            schedule();
+        }
+
+        paint();
+        const unfinished = skills.filter((skill) => !FINISHED.includes(stateOf(skill)?.status));
+        const needsRequest = unfinished.some((skill) => stateOf(skill) || (auto && !allGraded(skill)));
+        if (needsRequest) request(auto ? 'ensure' : 'check');
+    }
+
+    window.AiGrading = { mount, stop, overviewSlot, answerSlot, isTeacherGraded };
+})();

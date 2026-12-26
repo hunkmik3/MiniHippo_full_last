@@ -1930,6 +1930,8 @@
             localStorage.removeItem(attemptKey);
             // Điểm hiện NỔI BẬT (feedback KH: text nhỏ khó nhìn) + nút xem đáp án.
             const hasAutoScore = maxScore > 0;
+            // Writing/Speaking được gửi đi chấm AI ngay khi nộp.
+            const aiGrading = Boolean(saved?.metadata?.ai_grading);
             refs.submitStatus.innerHTML = `
                 <div class="vstep-score-highlight">
                     <div class="vstep-score-check"><i class="bi bi-check-circle-fill"></i> Đã nộp bài thành công</div>
@@ -1940,6 +1942,7 @@
                             <i class="bi bi-journal-check me-1"></i>Xem đáp án & giải thích
                         </button>
                     ` : ''}
+                    ${aiGrading ? '<div class="vstep-score-label mt-2">Dịch vụ AI đang chấm phần Writing/Speaking (thường 1–6 phút). Xem điểm ước tính và nhận xét ở Lịch sử làm bài.</div>' : ''}
                 </div>
             `;
             document.getElementById('vstepShowReviewBtn')?.addEventListener('click', () => {

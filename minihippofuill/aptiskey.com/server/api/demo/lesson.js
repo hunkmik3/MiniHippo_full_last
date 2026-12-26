@@ -34,7 +34,8 @@ function buildGithubPathCandidates(filePath) {
   const normalized = String(filePath || '').trim().replace(/^\/+/, '').replace(/\\/g, '/');
   if (!normalized) return [];
   if (normalized.startsWith(GITHUB_SITE_PREFIX)) return [normalized];
-  return [normalized, `${GITHUB_SITE_PREFIX}${normalized}`];
+  // Thư mục web trước: thư mục gốc còn sót bản nháp trùng tên (vd writingkey001.js).
+  return [`${GITHUB_SITE_PREFIX}${normalized}`, normalized];
 }
 
 // URL raw GitHub của file bài — giống /api/lessons/get-script-url. Trang Listening

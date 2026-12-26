@@ -1,7 +1,7 @@
 import parseBody from '../_utils/parseBody.js';
 import { insertInto, selectFrom } from '../_utils/supabase.js';
 import { verifyUserRequest } from '../_utils/auth.js';
-import { autoGradeWritingSubmission } from '../_utils/writingAutoGrade.js';
+import { startGradingInBackground, withInitialGradingState } from '../_utils/aiGradingJobs.js';
 import { verifyTestToken } from '../_utils/testToken.js';
 
 // Bài test Aptis (TEST CUỐI KHÓA / TEST KHÓA ÔN) — docs/APTIS_TEST_SPEC.md.
@@ -224,32 +224,18 @@ export default async function handler(req, res) {
     }
 
     if (normalizedPracticeType === 'writing') {
-      // Writing auto-grading only provides correction hints. Official score and
-      // band stay pending until admin review.
+      // AI chỉ cho điểm ước tính (metadata.ai_grading). Điểm và band chính thức
+      // chờ giáo viên chấm.
       numericTotal = 0;
       numericMax = 0;
     }
 
-    // Lớp Học (BTVN) KHÔNG còn AI sửa lỗi tự động — giáo viên chấm & trả bài.
-    // (Trước đây AI chạy TRƯỚC khi lưu nên AI chậm có thể làm hỏng cả lượt nộp.)
-    // Bài test Aptis cũng do giáo viên chấm → không AI sửa lỗi khi nộp.
     const isAptisTestSubmission = String(mergedMetadata?.submission_kind || '').toLowerCase() === 'aptis_test';
-    if (normalizedPracticeType === 'writing' && !isHomeworkSubmission && !isAptisTestSubmission) {
-      const autoGrade = await autoGradeWritingSubmission({
-        metadata: mergedMetadata || {},
-        setTitle
-      });
 
-      if (autoGrade?.metadataPatch && typeof autoGrade.metadataPatch === 'object') {
-        mergedMetadata = {
-          ...(mergedMetadata && typeof mergedMetadata === 'object' ? mergedMetadata : {}),
-          ...autoGrade.metadataPatch
-        };
-      }
-    }
-
+    // Bài ôn thi Writing/Speaking: đánh dấu "đang gửi chấm AI" (Lớp Học và bài test Aptis
+    // do giáo viên chấm → hàm này không đánh dấu).
     const [record] = await insertInto('practice_results', [
-      {
+      withInitialGradingState('practice_results', {
         user_id: authResult.user.id,
         practice_type: dbPracticeType,
         practice_mode: mode,
@@ -262,8 +248,11 @@ export default async function handler(req, res) {
         duration_seconds: numericDuration,
         device_id: req.headers['x-device-id'] || req.headers['X-Device-Id'] || null,
         metadata: mergedMetadata || null
-      }
+      })
     ]);
+
+    // Gửi đi chấm SAU khi đã lưu bài, chạy nền: AI chậm/lỗi không ảnh hưởng việc nộp bài.
+    startGradingInBackground(req, 'practice_results', record);
 
     return res.status(200).json({
       success: true,

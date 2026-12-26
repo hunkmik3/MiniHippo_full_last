@@ -234,7 +234,7 @@
         return `${safePart}:${safeKey}`;
     }
 
-    function renderWritingAnswerItemsWithFeedback(items = [], partKey = '', questionFeedbackMap = {}, metadata = {}) {
+    function renderWritingAnswerItemsWithFeedback(items = [], partKey = '', questionFeedbackMap = {}, metadata = {}, withAi = false) {
         if (!Array.isArray(items) || !items.length) {
             return '<div class="text-muted small">Không có dữ liệu câu trả lời.</div>';
         }
@@ -268,7 +268,8 @@
                     ${prompt}
                     <div class="mb-2">${answerText}</div>
                     ${autoCorrectionHtml}
-                    <div class="small">
+                    ${withAi && window.AiGrading && String(item.answer || '').trim() ? window.AiGrading.answerSlot('writing', key) : ''}
+                    <div class="small mt-2">
                         <strong>Nhận xét admin:</strong>
                         <div>${feedbackHtml}</div>
                     </div>
@@ -277,7 +278,7 @@
         }).join('');
     }
 
-    function renderWritingFeedbackDetail(metadata = {}) {
+    function renderWritingFeedbackDetail(metadata = {}, { withAi = false } = {}) {
         const userAnswers = metadata.user_answers;
         if (!userAnswers || typeof userAnswers !== 'object') {
             return '<div class="text-muted small">Không có dữ liệu bài làm Writing chi tiết.</div>';
@@ -293,7 +294,7 @@
         return sections.map((partKey) => `
             <div class="mb-3">
                 <h6 class="small text-primary mb-2">${escapeHtml(getPartLabel(partKey))}</h6>
-                ${renderWritingAnswerItemsWithFeedback(userAnswers[partKey], partKey, questionFeedbackMap, metadata)}
+                ${renderWritingAnswerItemsWithFeedback(userAnswers[partKey], partKey, questionFeedbackMap, metadata, withAi)}
             </div>
         `).join('');
     }
@@ -355,13 +356,13 @@
                                 <div id="history-detail-writing-auto-summary"></div>
                                 <div id="history-detail-writing-auto"></div>
                             </div>
+                            <div class="mt-3" id="history-detail-ai-wrap" style="display: none;">
+                                <h6 class="mb-2">AI chấm bài</h6>
+                                <div id="history-detail-ai"></div>
+                            </div>
                             <div class="mt-3" id="history-detail-writing-feedback-wrap" style="display: none;">
                                 <h6 class="mb-2">Nhận xét theo từng câu</h6>
                                 <div id="history-detail-writing-feedback"></div>
-                            </div>
-                            <div class="mt-3" id="history-detail-ai-wrap" style="display: none;">
-                                <h6 class="mb-2"><i class="bi bi-robot me-1"></i>AI sửa lỗi chi tiết (giải thích từng lỗi)</h6>
-                                <div id="history-detail-ai"></div>
                             </div>
                         </div>
                     </div>
@@ -453,123 +454,27 @@
         }
     }
 
-    // ===== AI sửa lỗi chi tiết (clone LexiBot): diff {-sai-}{+đúng+} + giải thích =====
-    function renderAiDiff(diffText) {
-        return escapeHtml(diffText)
-            .replace(/\{-([\s\S]*?)-\}/g, '<del style="background:#fde8e8;color:#c0392b;text-decoration:line-through;border-radius:2px;padding:0 2px;">$1</del>')
-            .replace(/\{\+([\s\S]*?)\+\}/g, '<ins style="background:#e6f7ec;color:#1e7e34;text-decoration:underline;border-radius:2px;padding:0 2px;">$1</ins>')
-            .replace(/\r?\n/g, '<br>');
-    }
-
-    function renderAiGradingBlock(grading, options = {}) {
-        if (!grading) return '';
-        const correctionsHtml = (grading.corrections || []).length
-            ? `<details class="mt-2"><summary class="small fw-semibold">Danh sách lỗi & giải thích (${grading.corrections.length})</summary>
-                ${grading.corrections.map(c => `
-                    <div class="small py-1 border-bottom">
-                        <del style="color:#c0392b;">${escapeHtml(c.original || '')}</del>
-                        → <ins style="color:#1e7e34;text-decoration:underline;">${escapeHtml(c.corrected || '')}</ins>
-                        ${c.explanation ? `<div class="text-muted">${escapeHtml(c.explanation)}</div>` : ''}
-                    </div>
-                `).join('')}</details>`
-            : '';
-        const sampleHtml = (grading.improvedVersion || grading.sampleAnswer)
-            ? `<details class="mt-2"><summary class="small fw-semibold">Bài mẫu tham khảo</summary>
-                <div class="p-2 bg-white border rounded small mt-1" style="white-space:pre-wrap;">${escapeHtml(grading.improvedVersion || grading.sampleAnswer)}</div></details>`
-            : '';
-        return `
-            <div class="p-2 border rounded mt-2" style="background:#f6f9ff;">
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                    <span class="badge bg-primary"><i class="bi bi-robot me-1"></i>AI sửa lỗi${(grading.corrections || []).length ? ` — ${grading.corrections.length} lỗi` : ''}</span>
-                </div>
-                ${grading.transcript && options.showTranscript ? `
-                    <details class="mb-1"><summary class="small fw-semibold">Transcript (bản ghi lời nói)</summary>
-                    <div class="p-2 bg-white border rounded small mt-1">${escapeHtml(grading.transcript)}</div></details>
-                ` : ''}
-                ${grading.diffText ? `
-                    <div class="small fw-semibold mt-1">Bài sửa lỗi (đỏ = sai, xanh = sửa đúng):</div>
-                    <div class="p-2 bg-white border rounded small" style="line-height:1.8;">${renderAiDiff(grading.diffText)}</div>
-                ` : ''}
-                ${grading.feedback ? `<div class="small mt-2"><strong>Nhận xét:</strong> ${escapeHtml(grading.feedback)}</div>` : ''}
-                ${correctionsHtml}
-                ${sampleHtml}
-            </div>
-        `;
-    }
-
+    // Chỗ hiện kết quả chấm AI (js/ai_grading.js điền vào). Writing: nhận xét từng câu nằm
+    // ngay dưới bài viết ở phần "Nhận xét theo từng câu"; Speaking: nằm dưới từng file ghi âm.
     function renderAiSection(result, metadata) {
-        const aiWriting = metadata.ai_writing || {};
-        const aiSpeaking = metadata.ai_speaking || {};
-        const blocks = [];
-
-        if (result.practice_type === 'writing' && metadata.user_answers && typeof metadata.user_answers === 'object') {
-            Object.values(metadata.user_answers).forEach(items => {
-                (Array.isArray(items) ? items : []).forEach(item => {
-                    const key = String(item?.key || '');
-                    if (!key || !String(item?.answer || '').trim()) return;
-                    const grading = aiWriting[key];
-                    blocks.push(`
-                        <div class="border rounded p-2 mb-2">
-                            <strong class="small">${escapeHtml(key)}</strong>
-                            ${grading
-                                ? renderAiGradingBlock(grading)
-                                : `<div class="mt-1 history-ai-slot" data-kind="writing" data-key="${escapeHtml(key)}">
-                                    <span class="small text-muted history-ai-status"><span class="spinner-border spinner-border-sm me-1"></span>AI đang chấm tự động...</span>
-                                </div>`}
-                        </div>
-                    `);
-                });
-            });
+        if (!window.AiGrading) return '';
+        if (result.practice_type === 'writing') {
+            const answered = Object.values(metadata.user_answers || {}).flat()
+                .some((item) => String(item?.answer || '').trim());
+            return answered ? window.AiGrading.overviewSlot('writing') : '';
         }
-
-        if (result.practice_type === 'speaking' && Array.isArray(metadata.speaking_answers)) {
-            metadata.speaking_answers.forEach(item => {
-                const key = String(item?.key || '');
-                const recordingUrl = item?.recording_url || item?.recordingUrl || '';
-                if (!key || !recordingUrl) return;
-                const grading = aiSpeaking[key];
-                blocks.push(`
-                    <div class="border rounded p-2 mb-2">
-                        <strong class="small">${escapeHtml(key)}${item.part ? ` (Part ${escapeHtml(String(item.part))})` : ''}</strong>
-                        <audio controls src="${escapeHtml(recordingUrl)}" class="d-block mt-1 w-100" style="max-width:360px;"></audio>
-                        ${grading
-                            ? renderAiGradingBlock(grading, { showTranscript: true })
-                            : `<div class="mt-1 history-ai-slot" data-kind="speaking" data-key="${escapeHtml(key)}">
-                                <span class="small text-muted history-ai-status"><span class="spinner-border spinner-border-sm me-1"></span>AI đang chấm tự động...</span>
-                            </div>`}
-                    </div>
-                `);
-            });
-        }
-
-        return blocks.join('');
-    }
-
-    // Chấm 1 câu, render kết quả THẲNG vào slot (không re-render cả modal → không
-    // chấm lặp). statusEl nằm trong slot; thay slot bằng block kết quả khi xong.
-    async function requestHistoryAiGrading(kind, resultId, answerKey, statusEl) {
-        const slot = statusEl?.closest('.history-ai-slot');
-        try {
-            const endpoint = kind === 'speaking'
-                ? '/api/practice_results/ai-grade-speaking'
-                : '/api/practice_results/ai-grade-writing';
-            const data = await fetchJson(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ resultId, answerKey })
-            });
-            const result = state.results.find(item => item.id === resultId);
-            if (result && data.grading) {
-                result.metadata = result.metadata || {};
-                const bucket = kind === 'speaking' ? 'ai_speaking' : 'ai_writing';
-                result.metadata[bucket] = { ...(result.metadata[bucket] || {}), [answerKey]: data.grading };
-            }
-            if (slot && data.grading) {
-                slot.innerHTML = renderAiGradingBlock(data.grading, { showTranscript: kind === 'speaking' });
-            }
-        } catch (error) {
-            if (statusEl) statusEl.innerHTML = `<span class="text-muted">Chưa chấm được: ${escapeHtml(error.message)}</span>`;
-        }
+        if (result.practice_type !== 'speaking' || !Array.isArray(metadata.speaking_answers)) return '';
+        const cards = metadata.speaking_answers
+            .filter((item) => item?.key && (item.recording_url || item.recordingUrl))
+            .map((item) => `
+                <div class="border rounded p-2 mb-2">
+                    <strong class="small">${escapeHtml(item.page || item.key)}</strong>
+                    ${item.prompt ? `<div class="small text-muted">${escapeHtml(item.prompt)}</div>` : ''}
+                    <audio controls preload="none" src="${escapeHtml(item.recording_url || item.recordingUrl)}" class="d-block mt-1 w-100" style="max-width:360px;"></audio>
+                    ${window.AiGrading.answerSlot('speaking', item.key)}
+                </div>
+            `);
+        return cards.length ? window.AiGrading.overviewSlot('speaking') + cards.join('') : '';
     }
 
     // ===================================================================
@@ -757,7 +662,11 @@
         const writingAutoSummaryEl = document.getElementById('history-detail-writing-auto-summary');
         const writingAutoEl = document.getElementById('history-detail-writing-auto');
         if (result.practice_type === 'writing') {
-            if (writingAutoWrapEl) writingAutoWrapEl.style.display = isHomework ? 'none' : 'block';
+            // Bài nộp trước 26/12/2026: AI cũ sửa lỗi ngay lúc nộp, lưu ở auto_writing_feedback.
+            // Đã có kết quả của AI mới thì thôi hiện phần cũ cho khỏi trùng.
+            const gradedByNewAi = ['completed', 'needs_review'].includes(metadata.ai_grading?.writing?.status);
+            const hasOldAutoFeedback = !isHomework && !gradedByNewAi && Boolean(metadata.auto_writing_feedback);
+            if (writingAutoWrapEl) writingAutoWrapEl.style.display = hasOldAutoFeedback ? 'block' : 'none';
             if (writingAutoSummaryEl) {
                 writingAutoSummaryEl.innerHTML = window.WritingAutoFeedback
                     ? window.WritingAutoFeedback.renderOverallSummary(metadata)
@@ -771,7 +680,10 @@
             if (writingFeedbackWrapEl) writingFeedbackWrapEl.style.display = 'block';
             if (writingFeedbackEl) {
                 const { auto_writing_feedback: _autoFeedback, ...metadataWithoutAi } = metadata;
-                writingFeedbackEl.innerHTML = renderWritingFeedbackDetail(isHomework ? metadataWithoutAi : metadata);
+                writingFeedbackEl.innerHTML = renderWritingFeedbackDetail(
+                    hasOldAutoFeedback ? metadata : metadataWithoutAi,
+                    { withAi: !isHomework }
+                );
             }
         } else {
             if (writingAutoWrapEl) writingAutoWrapEl.style.display = 'none';
@@ -781,24 +693,15 @@
             if (writingFeedbackEl) writingFeedbackEl.innerHTML = '';
         }
 
-        // Chấm AI chi tiết (writing + speaking) — nút chấm on-demand + hiện grading đã lưu.
+        // Chấm AI (Writing + Speaking ôn thi): chưa chấm thì tự gửi chấm, xong thì tự hiện.
         const aiWrapEl = document.getElementById('history-detail-ai-wrap');
         const aiEl = document.getElementById('history-detail-ai');
         if (aiWrapEl && aiEl) {
             const aiHtml = isHomework ? '' : renderAiSection(result, metadata);
             aiWrapEl.style.display = aiHtml ? 'block' : 'none';
             aiEl.innerHTML = aiHtml;
-            // TỰ ĐỘNG chấm mọi câu chưa chấm khi mở chi tiết (không cần bấm nút).
-            // Chạy tuần tự để tránh dồn nhiều request nặng cùng lúc.
-            (async () => {
-                const slots = Array.from(aiEl.querySelectorAll('.history-ai-slot'));
-                for (const slot of slots) {
-                    if (slot.dataset.done) continue;
-                    slot.dataset.done = '1';
-                    const statusEl = slot.querySelector('.history-ai-status');
-                    await requestHistoryAiGrading(slot.dataset.kind, resultId, slot.dataset.key, statusEl);
-                }
-            })();
+            window.AiGrading?.stop();
+            if (aiHtml) window.AiGrading.mount(modalEl, { api: 'practice', result, auto: true });
         }
 
         if (window.bootstrap && modalEl) {
