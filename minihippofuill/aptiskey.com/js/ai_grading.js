@@ -92,6 +92,8 @@
         if (!grading) return '';
         const corrections = Array.isArray(grading.corrections) ? grading.corrections : [];
         const errors = corrections.filter((item) => item.kind !== 'improvement').length;
+        const countLabel = [errors && `${errors} lỗi`, corrections.length - errors && `${corrections.length - errors} gợi ý`]
+            .filter(Boolean).join(', ');
         const sample = grading.improvedVersion || grading.sampleAnswer;
         return `
             <div class="p-2 border rounded mt-2 text-start" style="background:#f6f9ff;">
@@ -110,7 +112,7 @@
                 ${renderList('Điểm tốt', grading.strengths, '#1e7e34')}
                 ${renderList('Cần cải thiện', grading.improvements, '#b35c00')}
                 ${corrections.length ? `
-                    <details class="mt-2"><summary class="small fw-semibold">Danh sách lỗi & giải thích (${corrections.length})</summary>
+                    <details class="mt-2"><summary class="small fw-semibold">Danh sách sửa & giải thích (${countLabel})</summary>
                     ${corrections.map((item) => `
                         <div class="small py-1 border-bottom">
                             <del style="color:#c0392b;">${escapeHtml(item.original)}</del>
