@@ -276,7 +276,9 @@ export function shouldStart(state, { now, force = false, isAdmin = false }) {
   if (!state?.status) return true;
   if (state.status === 'sending') return now - Date.parse(state.started_at || 0) > SENDING_STALE_MS;
   if (state.status === 'failed') return force && (isAdmin || (state.restarts || 0) < MAX_STUDENT_RESTARTS);
-  if (['error', 'limit', 'unsupported'].includes(state.status)) return reached(state.retry_after, now);
+  if (['error', 'limit', 'unsupported'].includes(state.status)) {
+    return (force && isAdmin) || reached(state.retry_after, now);
+  }
   return false;
 }
 

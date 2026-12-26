@@ -201,6 +201,8 @@ test('hết hạn mức ngày → chờ sang ngày hôm sau; đề không có �
   assert.equal(limited.status, 'limit');
   assert.equal(shouldStart(limited, { now: Date.now() }), false);
   assert.equal(shouldStart(limited, { now: Date.parse(limited.retry_after) }), true);
+  assert.equal(shouldStart(limited, { now: Date.now(), force: true }), false, 'học viên bấm cũng phải chờ');
+  assert.equal(shouldStart(limited, { now: Date.now(), force: true, isAdmin: true }), true);
   assert.equal((await ensure('r2')).states.writing.status, 'unsupported');
   await ensure('r1');
   assert.equal(partner.sent.length, 2, 'chưa tới giờ thì không gửi lại');

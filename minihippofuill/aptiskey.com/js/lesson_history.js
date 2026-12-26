@@ -101,6 +101,10 @@
         if (practiceType === 'writing' && !metadata.admin_graded_at) {
             return 'Pending';
         }
+        // Speaking chưa chấm lưu 0/50 → hiện "0/50" dễ hiểu nhầm là bị 0 điểm.
+        if (practiceType === 'speaking' && !metadata.admin_graded_at && !Number(result?.total_score)) {
+            return 'Pending';
+        }
         return `${result?.total_score || 0}/${result?.max_score || 0}`;
     }
 

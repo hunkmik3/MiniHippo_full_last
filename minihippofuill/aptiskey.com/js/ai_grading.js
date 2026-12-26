@@ -131,11 +131,11 @@
         return level === 'below_b1' ? 'Dưới B1' : level;
     }
 
-    function renderPart(part) {
+    function renderPart(part, open) {
         const notes = PART_NOTES.filter((key) => part[key]);
         const score = part.score === undefined ? 'chưa đủ căn cứ chấm điểm' : `${part.score}/${part.maxScore}`;
         return `
-            <details class="mt-1 border rounded bg-white px-2 py-1">
+            <details class="mt-1 border rounded bg-white px-2 py-1" ${open ? 'open' : ''}>
                 <summary class="small"><strong>Part ${escapeHtml(part.part)}</strong> — ${escapeHtml(score)}</summary>
                 ${part.summary ? `<div class="small mt-1">${multiline(part.summary)}</div>` : ''}
                 ${notes.map((key) => `<div class="small mt-1"><strong>${LABELS[key]}:</strong> ${multiline(part[key])}</div>`).join('')}
@@ -162,13 +162,15 @@
                 ${overview.summary ? `<div class="small mt-2">${multiline(overview.summary)}</div>` : ''}
                 ${renderList('Nên ưu tiên', overview.priorities, '#b35c00')}
                 ${renderCriteria(overview.criteria && overview.criteria.some((item) => item.score !== undefined) ? overview.criteria : null)}
-                ${parts.length ? `<div class="mt-2">${parts.map(renderPart).join('')}</div>` : ''}
+                ${parts.length ? `<div class="mt-2">${parts.map((part) => renderPart(part, parts.length === 1)).join('')}</div>` : ''}
                 <div class="small text-muted mt-2">Điểm do dịch vụ AI ước tính để luyện tập, không phải điểm chính thức.</div>
             </div>`;
     }
 
-    function box(html, icon = 'bi-robot') {
-        return `<div class="p-2 border rounded mb-2 small text-start" style="background:#f8f9fa;"><i class="bi ${icon} me-1"></i>${html}</div>`;
+    const SPINNER = '<span class="spinner-border spinner-border-sm me-1"></span>';
+
+    function box(html, icon = '<i class="bi bi-robot me-1"></i>') {
+        return `<div class="p-2 border rounded mb-2 small text-start" style="background:#f8f9fa;">${icon}${html}</div>`;
     }
 
     function button(label) {
@@ -179,16 +181,19 @@
     function renderStatus(state, { auto, hasOldGrading }) {
         const status = state?.status;
         if (['sending', 'queued', 'processing'].includes(status)) {
-            return box('<span class="spinner-border spinner-border-sm me-1"></span>AI đang chấm bài, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', 'bi-robot');
+            return box('AI đang chấm bài, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', SPINNER);
         }
-        if (status === 'error') return box('Chưa gửi được bài sang hệ thống chấm AI, đang tự thử lại...', 'bi-arrow-repeat');
-        if (status === 'limit') return box('Hôm nay hệ thống đã hết lượt chấm AI. Mở lại bài này từ ngày mai để AI chấm.', 'bi-hourglass-split');
-        if (status === 'unsupported') return box('Đề này chưa có trong danh mục chấm AI, giáo viên sẽ chấm và nhận xét.', 'bi-info-circle');
+        if (status === 'error') return box('Chưa gửi được bài sang hệ thống chấm AI, đang tự thử lại...', SPINNER);
+        const adminButton = auto ? '' : button('Thử chấm lại');
+        if (status === 'limit') return box(`Hôm nay hệ thống đã hết lượt chấm AI. Mở lại bài này từ ngày mai để AI chấm.${adminButton}`, '<i class="bi bi-hourglass-split me-1"></i>');
+        if (status === 'unsupported') return box(`Đề này chưa có trong danh mục chấm AI, giáo viên sẽ chấm và nhận xét.${adminButton}`, '<i class="bi bi-info-circle me-1"></i>');
         if (status === 'failed') {
-            if (state.code === 'recording_unreadable') return box('AI không đọc được file ghi âm của bài này, giáo viên sẽ chấm và nhận xét.', 'bi-exclamation-circle');
-            return box(`AI chưa chấm được bài này.${button('Chấm lại')}`, 'bi-exclamation-circle');
+            if (state.code === 'recording_unreadable') return box('AI không đọc được file ghi âm của bài này, giáo viên sẽ chấm và nhận xét.', '<i class="bi bi-exclamation-circle me-1"></i>');
+            return box(`AI chưa chấm được bài này.${button('Chấm lại')}`, '<i class="bi bi-exclamation-circle me-1"></i>');
         }
-        if (auto) return hasOldGrading ? '' : box('<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi bài cho AI chấm...', 'bi-robot');
+        if (auto) {
+            return hasOldGrading ? box('Bài này AI trước đây đã chấm, xem nhận xét ở từng câu.') : box('Đang gửi bài cho AI chấm...', SPINNER);
+        }
         return box(`${hasOldGrading ? 'Nhận xét bên dưới là của AI trước đây.' : 'Bài này chưa được AI chấm.'}${button('Chấm AI')}`);
     }
 
@@ -243,7 +248,7 @@
                 if (!skills.includes(skill)) return;
                 const state = stateOf(skill);
                 if (FINISHED.includes(state?.status)) slot.innerHTML = renderOverview(state);
-                else if (message && !hasOldGrading(skill)) slot.innerHTML = box(message, 'bi-exclamation-circle');
+                else if (message && !hasOldGrading(skill)) slot.innerHTML = box(message, '<i class="bi bi-exclamation-circle me-1"></i>');
                 else slot.innerHTML = renderStatus(state, { auto: auto && !message, hasOldGrading: hasOldGrading(skill) });
                 slot.querySelector('[data-ai-start]')?.addEventListener('click', () => request('start'));
             });

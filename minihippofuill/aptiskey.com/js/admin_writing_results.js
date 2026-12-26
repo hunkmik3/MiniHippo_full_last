@@ -458,7 +458,8 @@
         }
         const feedbackEl = document.getElementById('writing-result-feedback');
         if (feedbackEl) {
-            const baseFeedback = metadata.ai_feedback || metadata.ai_feedback_preview || 'Không có phản hồi AI.';
+            const baseFeedback = metadata.ai_feedback || metadata.ai_feedback_preview
+                || (metadata.ai_grading ? 'Xem điểm ước tính và nhận xét của AI ở phần "Nội dung bài viết" phía trên.' : 'Không có phản hồi AI.');
             if (aiUsage.reasons.length) {
                 const reasonsText = aiUsage.reasons.map((reason, idx) => `${idx + 1}. ${reason}`).join('\n');
                 feedbackEl.textContent = `AI Usage: ${aiUsage.probability !== null ? `${aiUsage.label} (${aiUsage.probability}%)` : aiUsage.label}\nNgưỡng cảnh báo: >${aiUsage.threshold}%\n\nDấu hiệu:\n${reasonsText}\n\n--------------------\n${baseFeedback}`;
