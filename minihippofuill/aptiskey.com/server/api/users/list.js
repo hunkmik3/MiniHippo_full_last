@@ -22,6 +22,9 @@ function resolveLearningProgram(user = {}) {
   if (directProgram === 'vstep') {
     return 'vstep';
   }
+  if (directProgram === 'toeic') {
+    return 'toeic';
+  }
 
   const normalizedCourse = normalize(user.course);
   if (CLASSROOM_COURSES.has(normalizedCourse)) {
@@ -29,6 +32,9 @@ function resolveLearningProgram(user = {}) {
   }
   if (normalizedCourse === 'vstep') {
     return 'vstep';
+  }
+  if (normalizedCourse === 'toeic') {
+    return 'toeic';
   }
 
   return 'aptis';

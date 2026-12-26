@@ -10,6 +10,7 @@ const AUTH_MODULE_LANDINGS = {
     vstep: '/vstep_home.html',
     vstep_onthi: '/vstep_bode.html',
     vstep_lophoc: '/vstep_lessons.html',
+    toeic: '/toeic.html',
     lop_hoc: '/lop_hoc.html'
 };
 const AUTH_VALID_MODULES = new Set(Object.keys(AUTH_MODULE_LANDINGS));
@@ -68,6 +69,13 @@ const VSTEP_SHARED_PATHS = new Set([
     '/vstep_home',
     '/vstep_exam',
     '/vstep_history'
+]);
+
+// TOEIC là module riêng (bài tập + từ vựng theo buổi); admin vào được để xem thử.
+const TOEIC_ONLY_PATHS = new Set([
+    '/toeic',
+    '/toeic_exercise',
+    '/toeic_vocab'
 ]);
 
 function generateDeviceId() {
@@ -137,6 +145,7 @@ function normalizeLearningProgram(value) {
     if (normalized === 'class' || normalized === 'classroom') return 'classroom';
     if (normalized === 'aptis') return 'aptis';
     if (normalized === 'vstep') return 'vstep';
+    if (normalized === 'toeic') return 'toeic';
     return '';
 }
 
@@ -169,6 +178,7 @@ function moduleForUser(user) {
         return knownVstepSubProgram(user) === 'vstep_lophoc' ? 'vstep_lophoc' : 'vstep_onthi';
     }
     if (course === 'lớp học') return 'lop_hoc';
+    if (course === 'toeic') return 'toeic';
     return 'aptis';
 }
 
@@ -218,6 +228,7 @@ function resolveUserCourse(user) {
     if (program === 'vstep') return 'vstep';
     if (program === 'classroom') return 'lớp học';
     if (program === 'aptis') return 'aptis';
+    if (program === 'toeic') return 'toeic';
     return '';
 }
 
@@ -260,6 +271,13 @@ function enforceCourseRoute(user, { stale = false } = {}) {
     }
 
     if (isAdminUser(user)) return true;
+
+    // Học viên TOEIC chỉ dùng các trang TOEIC, học viên khác không vào được trang TOEIC.
+    if (TOEIC_ONLY_PATHS.has(path) !== (course === 'toeic')) {
+        if (path === '/login') return true;
+        window.location.replace(landingForModule(moduleForUser(user)));
+        return false;
+    }
 
     // VSTEP là module riêng. Admin được bypass ở trên, học viên cần course VSTEP.
     if (isVstepOnlyPath) {

@@ -2,11 +2,12 @@
 
 ## Mo ta tong quan
 
-Mini Hippo la web app hoc tieng Anh gom ba module chinh:
+Mini Hippo la web app hoc tieng Anh gom bon module chinh:
 
 - Aptis: Reading, Listening, Writing, Speaking theo cau hoi va theo bo de.
 - Lop Hoc: hoc vien duoc gan vao lop, hoc/nop bai theo tung buoi va deadline.
 - VSTEP: on thi, bai hoc/bai thi duoc giao, quan ly hoc vien/lop/tai nguyen/ket qua.
+- TOEIC: bai tap ve nha theo buoi + tu vung kem 3 game, giao theo lop co deadline.
 
 Ung dung chinh nam trong `minihippofuill/aptiskey.com`. Thu muc goc la ban mirror/bao dong goi, co `local_dev_server.mjs` de chay local server rieng cho app con.
 
@@ -56,6 +57,7 @@ Test hien co:
 
 ```bash
 node --test minihippofuill/aptiskey.com/server/api/_utils/aiGradingJobs.test.js
+node --test minihippofuill/aptiskey.com/server/api/toeic/*.test.js
 ```
 
 Khong thay script build/lint/test tong quat trong `package.json`.
@@ -115,6 +117,7 @@ Luu y bao mat: mot so file tai lieu/test hien dang co hardcoded Supabase URL/key
   - `Aptis` hoac `Lop on thi`: module Aptis.
   - `Lop hoc`: module Lop Hoc.
   - `VSTEP`: module VSTEP.
+  - `TOEIC` (learning_program `toeic`): module TOEIC.
 - Device quota luu trong `user_devices`; device moi co the revoke device cu neu vuot gioi han.
 
 ## Data model chinh
@@ -139,6 +142,13 @@ VSTEP:
 - `vstep_contents`: noi dung VSTEP practice/lesson_exam.
 - `vstep_assignments`: bai duoc giao cho class/student/user.
 - `vstep_results`: ket qua VSTEP, co manual score/feedback.
+
+TOEIC (`SUPABASE_TOEIC_TABLES.sql`, API `/api/toeic/:resource/:action` trong `server/api/toeic/`):
+
+- `toeic_classes`, `toeic_contents` (kind `exercise`/`vocab`, cau truc `data` ghi o dau `_content.js`), `toeic_assignments` (1 noi dung/lop, `is_extra` = Lam them), `toeic_results` (bai nop + diem game).
+- Hoc vien = dong trong `users` co course `TOEIC`, `assigned_class_id` = id lop TOEIC (moi nguoi 1 lop).
+- Cham o server, dap an chi tra ve sau khi nop. Diem tinh theo LAN LAM DAU TIEN; sua dap an thi tu cham lai bai da nop.
+- Trang: `toeic.html`, `toeic_exercise.html`, `toeic_vocab.html` (admin xem thu bang `?content=<id>`, khong luu ket qua), quan ly o `admin_toeic.html`.
 
 Lop Hoc hien luu lop trong `practice_sets` voi logical type `homework_class` trong `data.__practice_type`, vi DB constraint cua `practice_sets.type` chi cho `reading/listening/writing/speaking`.
 

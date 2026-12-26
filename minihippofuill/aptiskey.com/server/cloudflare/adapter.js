@@ -2,7 +2,7 @@
 // Chạy các API kiểu Vercel (handler(req, res) như Node) trên Cloudflare Pages
 // Functions. Một Function bắt mọi /api/* (functions/api/[[path]].js) gọi vào đây:
 //   1. Tìm handler theo đường dẫn — giống cách Vercel định tuyến thư mục api/
-//      (api/ask.js, api/<nhóm>/[action].js, api/vstep/[resource]/[action].js).
+//      (api/ask.js, api/<nhóm>/[action].js, api/{vstep,toeic}/[resource]/[action].js).
 //   2. Dựng `req` (method, headers chữ thường, query gồm cả tham số đường dẫn,
 //      body đã parse như Vercel) và `res` (status/setHeader/json/send/end).
 //   3. Đổi kết quả thành Response của Cloudflare.
@@ -21,6 +21,7 @@ import practiceResultsAction from '../../api/practice_results/[action].js';
 import practiceSetsAction from '../../api/practice_sets/[action].js';
 import usersAction from '../../api/users/[action].js';
 import vstepAction from '../../api/vstep/[resource]/[action].js';
+import toeicAction from '../../api/toeic/[resource]/[action].js';
 
 const SINGLE_FILE_ROUTES = {
   ask,
@@ -39,6 +40,8 @@ const ACTION_ROUTES = {
   users: usersAction
 };
 
+const RESOURCE_ROUTES = { vstep: vstepAction, toeic: toeicAction };
+
 // segments: phần sau /api/ (đã tách theo '/'). Trả { handler, params } hoặc null.
 export function resolveRoute(segments) {
   if (segments.length === 1 && SINGLE_FILE_ROUTES[segments[0]]) {
@@ -47,8 +50,8 @@ export function resolveRoute(segments) {
   if (segments.length === 2 && ACTION_ROUTES[segments[0]]) {
     return { handler: ACTION_ROUTES[segments[0]], params: { action: segments[1] } };
   }
-  if (segments.length === 3 && segments[0] === 'vstep') {
-    return { handler: vstepAction, params: { resource: segments[1], action: segments[2] } };
+  if (segments.length === 3 && RESOURCE_ROUTES[segments[0]]) {
+    return { handler: RESOURCE_ROUTES[segments[0]], params: { resource: segments[1], action: segments[2] } };
   }
   return null;
 }

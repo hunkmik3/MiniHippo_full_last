@@ -36,7 +36,8 @@ const dynamicApiRoutes = [
   { regex: /^\/api\/practice_results\/([^/]+)\/?$/, modulePath: 'api/practice_results/[action].js', param: 'action' },
   { regex: /^\/api\/practice_sets\/([^/]+)\/?$/, modulePath: 'api/practice_sets/[action].js', param: 'action' },
   { regex: /^\/api\/users\/([^/]+)\/?$/, modulePath: 'api/users/[action].js', param: 'action' },
-  { regex: /^\/api\/vstep\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/vstep/[resource]/[action].js', params: ['resource', 'action'] }
+  { regex: /^\/api\/vstep\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/vstep/[resource]/[action].js', params: ['resource', 'action'] },
+  { regex: /^\/api\/toeic\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/toeic/[resource]/[action].js', params: ['resource', 'action'] }
 ];
 
 const contentTypes = {
