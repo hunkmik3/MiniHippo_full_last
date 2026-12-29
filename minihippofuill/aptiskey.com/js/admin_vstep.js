@@ -2825,10 +2825,6 @@
         }, {});
     }
 
-    function isVstepResult(result) {
-        return true;
-    }
-
     // ===== NHÓM ÔN (trang Ôn thi) / NHÓM HỌC (trang Lớp học) =====
     // Admin tạo nhóm, thêm HV, giao bài + lịch mở/deadline cho từng nhóm.
     // HV trong nhóm chỉ thấy bài nhóm được giao (server xử lý ở /api/vstep/contents/list).
@@ -3493,7 +3489,37 @@
         if (current) select.value = current;
     }
 
+    // state.results = danh sách rút gọn của MỌI bài nộp trong khu này (mới nhất trước),
+    // tải từng trang 1000 bài. Nội dung bài làm chỉ tải khi mở chi tiết (showResultDetail).
+    const RESULTS_PAGE = 1000;
+    const RESULTS_ROWS_STEP = 200; // số dòng vẽ mỗi lần, bấm "Hiện thêm" để xem tiếp
+    let resultsRun = 0;
+    let resultsRowsShown = RESULTS_ROWS_STEP;
+
+    async function loadAllResults(run) {
+        const flowQuery = PAGE.forceFlow ? `flow=${encodeURIComponent(PAGE.forceFlow)}&` : '';
+        // Lần đầu: hiện dần từng trang. Tải lại: giữ danh sách cũ tới khi đủ hết.
+        const showPartial = !state.results.length;
+        const byId = new Map(); // có bài mới nộp giữa lúc tải thì các trang có thể chồng nhau
+        for (let offset = 0; ; offset += RESULTS_PAGE) {
+            const data = await fetchJson(`/api/vstep/results/list?${flowQuery}view=summary&limit=${RESULTS_PAGE}&offset=${offset}`);
+            if (run !== resultsRun) return; // đã bấm tải lại
+            const page = data.results || [];
+            page.forEach(result => byId.set(result.id, result));
+            const done = page.length < RESULTS_PAGE;
+            if (done || showPartial) {
+                state.results = [...byId.values()];
+                updateOverview();
+                renderResults();
+            }
+            if (done) return;
+        }
+    }
+
     async function loadResults() {
+        const run = ++resultsRun;
+        const exportBtn = $('exportVstepResultsBtn');
+        if (exportBtn) exportBtn.disabled = true; // chưa tải đủ thì file xuất ra sẽ thiếu bài
         const initialColspan = refs.resultsTableShell ? 14 : 7;
         refs.resultsBody.innerHTML = `<tr><td colspan="${initialColspan}" class="text-center text-muted py-3">Đang tải kết quả...</td></tr>`;
         try {
@@ -3502,18 +3528,17 @@
             if (GROUPS_ENABLED && refs.resultClassFilter && !state.groups.length) {
                 try { await loadGroups(); } catch { /* fallback: dropdown trống */ }
             }
-            const result = await fetchJson('/api/vstep/results/list?limit=200');
-            state.results = (result.results || []).filter(isVstepResult);
-            updateOverview();
             populateResultClassDropdown();
-            renderResults();
+            await loadAllResults(run);
+            if (exportBtn && run === resultsRun) exportBtn.disabled = false;
         } catch (error) {
+            if (run !== resultsRun) return;
             refs.resultsBody.innerHTML = `<tr><td colspan="${initialColspan}" class="text-danger text-center py-3">${escapeHtml(error.message)}</td></tr>`;
         }
     }
 
     function resultFlow(result) {
-        return result.metadata?.vstep_flow || 'practice';
+        return result.flow || result.metadata?.vstep_flow || 'practice';
     }
 
     function studentClassIdFor(userId) {
@@ -3536,29 +3561,26 @@
             if (flowFilter && resultFlow(result) !== flowFilter) return false;
             if (classFilter && studentClassIdFor(result.user_id) !== classFilter) return false;
             const user = users[result.user_id] || {};
-            const md = result.metadata || {};
             if (bandFilter && String(user.band || '').toUpperCase() !== bandFilter) return false;
-            if (typeFilter === 'writing' && !hasWritingDetail(md)) return false;
-            if (typeFilter === 'speaking' && !hasSpeakingDetail(md)) return false;
-            if (typeFilter === 'pending') {
-                const needsManual = hasWritingDetail(md) || hasSpeakingDetail(md);
-                if (!needsManual || result.manual_score != null) return false;
-            }
+            if (typeFilter === 'writing' && !result.has_writing) return false;
+            if (typeFilter === 'speaking' && !result.has_speaking) return false;
+            if (typeFilter === 'pending' && (!needsManualGrade(result) || result.manual_score != null)) return false;
             if (!keyword) return true;
             return [
                 user.full_name, user.account_code, user.email,
-                user.phone_number, result.content_title, md.vstep_set_title,
+                user.phone_number, result.content_title,
                 result.user_id
             ].join(' ').toLowerCase().includes(keyword);
         });
     }
 
+    const needsManualGrade = (result) => result.has_writing || result.has_speaking;
+
     // Render row Type badges (Writing / Speaking / VSTEP) cho cột Loại bài.
     function renderResultTypeBadges(result) {
-        const md = result.metadata || {};
         const badges = [];
-        if (hasWritingDetail(md)) badges.push('<span class="vstep-badge-type vstep-badge-writing">Writing</span>');
-        if (hasSpeakingDetail(md)) badges.push('<span class="vstep-badge-type vstep-badge-speaking">Speaking</span>');
+        if (result.has_writing) badges.push('<span class="vstep-badge-type vstep-badge-writing">Writing</span>');
+        if (result.has_speaking) badges.push('<span class="vstep-badge-type vstep-badge-speaking">Speaking</span>');
         if (!badges.length) badges.push('<span class="vstep-badge-type vstep-badge-vstep">VSTEP</span>');
         return badges.join('');
     }
@@ -3580,16 +3602,13 @@
 
     function updateResultsSummary(filteredResults) {
         if (!refs.resultsCountTotal) return; // không có DOM (legacy / lophoc page) → skip
-        const users = userMap();
         const studentIds = new Set();
         let graded = 0;
         let pending = 0;
         filteredResults.forEach(r => {
             studentIds.add(r.user_id);
-            const md = r.metadata || {};
-            const needsManual = hasWritingDetail(md) || hasSpeakingDetail(md);
             if (r.manual_score != null) graded += 1;
-            else if (needsManual) pending += 1;
+            else if (needsManualGrade(r)) pending += 1;
         });
         refs.resultsCountTotal.textContent = String(filteredResults.length);
         refs.resultsCountStudents.textContent = String(studentIds.size);
@@ -3619,13 +3638,13 @@
         }
 
         const users = userMap();
+        const visible = results.slice(0, resultsRowsShown);
         const detailButtonLabel = ADMIN_MODE === 'lophoc' ? 'Chấm bài' : 'Chi tiết';
 
         if (useRichTable) {
             // BẢNG 12 CỘT cho Ôn thi VSTEP — mô phỏng layout Lớp Học Aptis.
-            refs.resultsBody.innerHTML = results.map((result, index) => {
+            refs.resultsBody.innerHTML = visible.map((result, index) => {
                 const user = users[result.user_id] || {};
-                const md = result.metadata || {};
                 const score = `${Number(result.total_score || 0)}/${Number(result.max_score || 0)}`;
                 const manual = result.manual_score == null
                     ? '<span class="text-muted small">—</span>'
@@ -3642,7 +3661,7 @@
                         <td class="small">${escapeHtml(shortDate(user.expires_at))}</td>
                         <td>${bandBadgeHtml(user.band)}</td>
                         <td>${renderResultTypeBadges(result)}</td>
-                        <td class="small">${escapeHtml(result.content_title || md.vstep_set_title || '-')}</td>
+                        <td class="small">${escapeHtml(result.content_title || '-')}</td>
                         <td class="fw-semibold">${escapeHtml(score)}</td>
                         <td>${manual}</td>
                         <td>
@@ -3655,12 +3674,11 @@
             }).join('');
         } else {
             // BẢNG 7 CỘT — giữ nguyên cho legacy admin_vstep.html và Lớp Học VSTEP.
-            refs.resultsBody.innerHTML = results.map(result => {
+            refs.resultsBody.innerHTML = visible.map(result => {
                 const user = users[result.user_id] || {};
-                const md = result.metadata || {};
                 const manual = [
-                    hasWritingDetail(md) ? 'Writing' : '',
-                    hasSpeakingDetail(md) ? 'Speaking' : ''
+                    result.has_writing ? 'Writing' : '',
+                    result.has_speaking ? 'Speaking' : ''
                 ].filter(Boolean).join(', ') || 'Không có';
                 const manualScore = result.manual_score == null
                     ? manual
@@ -3670,7 +3688,7 @@
                     <tr>
                         <td>${escapeHtml(result.submitted_at ? new Date(result.submitted_at).toLocaleString('vi-VN') : '-')}</td>
                         <td>${escapeHtml(user.full_name || user.account_code || result.user_id || '-')}</td>
-                        <td>${escapeHtml(result.content_title || md.vstep_set_title || '-')}</td>
+                        <td>${escapeHtml(result.content_title || '-')}</td>
                         <td><span class="vstep-status-pill vstep-status-published">${escapeHtml(FLOW_LABELS[resultFlow(result)] || resultFlow(result))}</span></td>
                         <td class="fw-semibold">${escapeHtml(score)}</td>
                         <td>${escapeHtml(manualScore)}</td>
@@ -3680,11 +3698,30 @@
             }).join('');
         }
 
+        if (visible.length < results.length) {
+            refs.resultsBody.insertAdjacentHTML('beforeend', `
+                <tr><td colspan="${useRichTable ? 14 : 7}" class="text-center py-3">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="vstepResultsMoreBtn">
+                        Hiện thêm (đang xem ${visible.length}/${results.length} bài)
+                    </button>
+                </td></tr>`);
+            $('vstepResultsMoreBtn').addEventListener('click', () => {
+                resultsRowsShown += RESULTS_ROWS_STEP;
+                renderResults();
+            });
+        }
+
         refs.resultsBody.querySelectorAll('[data-result-id]').forEach(button => {
             button.addEventListener('click', () => showResultDetail(button.dataset.resultId));
         });
 
         updateResultsSummary(results);
+    }
+
+    // Đổi bộ lọc / từ khoá: quay về đầu danh sách.
+    function applyResultFilters() {
+        resultsRowsShown = RESULTS_ROWS_STEP;
+        renderResults();
     }
 
     function formatResultDateTime(value) {
@@ -4090,9 +4127,35 @@
         `;
     }
 
-    function showResultDetail(id) {
-        const result = state.results.find(item => String(item.id) === String(id));
-        if (!result) return;
+    // Bài đang mở chi tiết (bản đầy đủ) — state.results chỉ có bản rút gọn.
+    let openResult = null;
+    let openResultRun = 0;
+
+    async function showResultDetail(id) {
+        const run = ++openResultRun;
+        const inModal = Boolean(refs.resultModal && refs.resultModalMeta && refs.resultModalContent && refs.resultModalGrading);
+        const target = inModal ? refs.resultModalContent : refs.resultDetail;
+        openResult = null;
+        if (inModal) {
+            if (refs.resultModalTitle) refs.resultModalTitle.textContent = 'Chi tiết bài nộp';
+            refs.resultModalMeta.innerHTML = '';
+            refs.resultModalGrading.innerHTML = '';
+            if (refs.resultModalSaveBtn) refs.resultModalSaveBtn.disabled = true;
+            openBootstrapModal(refs.resultModal);
+        }
+        target.innerHTML = '<div class="text-muted">Đang tải bài nộp...</div>';
+        try {
+            const data = await fetchJson(`/api/vstep/results/list?id=${encodeURIComponent(id)}`);
+            if (run !== openResultRun) return; // đã mở bài khác
+            if (!data.results?.[0]) throw new Error('Bài nộp này không còn tồn tại.');
+            renderResultDetail(data.results[0]);
+        } catch (error) {
+            if (run === openResultRun) target.innerHTML = `<div class="text-danger">${escapeHtml(error.message)}</div>`;
+        }
+    }
+
+    function renderResultDetail(result) {
+        openResult = result;
         const user = userMap()[result.user_id] || {};
         const metadata = result.metadata || {};
 
@@ -4108,8 +4171,8 @@
             mountAiGrading(refs.resultModalContent, result);
             refs.resultModalSaveBtn?.replaceWith(refs.resultModalSaveBtn.cloneNode(true));
             refs.resultModalSaveBtn = $('saveVstepGradeBtnModal');
+            if (refs.resultModalSaveBtn) refs.resultModalSaveBtn.disabled = false;
             refs.resultModalSaveBtn?.addEventListener('click', () => saveManualGrade(result.id));
-            openBootstrapModal(refs.resultModal);
             return;
         }
 
@@ -4153,7 +4216,7 @@
         try {
             // Gom điểm thành phần từ 4 input kỹ năng — merge vào part_scores hiện có
             // (backend results/update đã hỗ trợ body.partScores).
-            const result = state.results.find(r => String(r.id) === String(id));
+            const result = openResult;
             const existingPartScores = (result?.part_scores && typeof result.part_scores === 'object')
                 ? JSON.parse(JSON.stringify(result.part_scores))
                 : {};
@@ -4177,13 +4240,16 @@
                 manualFeedback: getValue('vstep-manual-feedback')
             };
             if (partScoresChanged) body.partScores = existingPartScores;
-            await fetchJson(`/api/vstep/results/update?id=${encodeURIComponent(id)}`, {
+            const saved = await fetchJson(`/api/vstep/results/update?id=${encodeURIComponent(id)}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body)
             });
-            await loadResults();
-            showResultDetail(id);
+            const row = state.results.find(item => item.id === id);
+            if (row) row.manual_score = saved.result.manual_score;
+            renderResults();
+            if (openResult?.id !== id) return; // đã mở bài khác trong lúc lưu
+            renderResultDetail(saved.result);
             const nextStatus = $('vstepGradeStatus');
             if (nextStatus) nextStatus.textContent = 'Đã lưu điểm thành phần + nhận xét.';
         } catch (error) {
@@ -4305,7 +4371,7 @@
         // Buổi BTVN: lưu trong metadata.vstep_session_number nếu là lesson_exam.
         const md = result.metadata || {};
         if (md.vstep_session_number) return `Buổi ${md.vstep_session_number}`;
-        if (md.vstep_flow === 'lesson_exam' && md.vstep_set_title) return md.vstep_set_title;
+        if (resultFlow(result) === 'lesson_exam') return result.content_title || '';
         return '';
     }
 
@@ -4460,14 +4526,14 @@
         $('refreshVstepResourcesBtn')?.addEventListener('click', loadResources);
         $('refreshVstepClassesBtn')?.addEventListener('click', loadClasses);
         $('refreshVstepResultsBtn')?.addEventListener('click', loadResults);
-        $('vstepResultFlowFilter')?.addEventListener('change', renderResults);
-        $('vstepResultClassFilter')?.addEventListener('change', renderResults);
-        $('vstepResultBandFilter')?.addEventListener('change', renderResults);
-        $('vstepResultTypeFilter')?.addEventListener('change', renderResults);
+        $('vstepResultFlowFilter')?.addEventListener('change', applyResultFilters);
+        $('vstepResultClassFilter')?.addEventListener('change', applyResultFilters);
+        $('vstepResultBandFilter')?.addEventListener('change', applyResultFilters);
+        $('vstepResultTypeFilter')?.addEventListener('change', applyResultFilters);
         $('exportVstepResultsBtn')?.addEventListener('click', exportResultsCSV);
         $('vstepSetSearch')?.addEventListener('input', renderSetList);
         $('vstepStudentSearch')?.addEventListener('input', renderUsers);
-        $('vstepResultSearch')?.addEventListener('input', renderResults);
+        $('vstepResultSearch')?.addEventListener('input', applyResultFilters);
 
         // Bulk select + delete học viên VSTEP.
         $('vstepStudentsSelectAll')?.addEventListener('change', (ev) => {
