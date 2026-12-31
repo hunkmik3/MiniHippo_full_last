@@ -47,12 +47,77 @@ const question2Content_5 = [
     'This comparison will help you find common ground between the countries',
 ];
 
+// UPDATE T12/2026 - Topic: Scheduling a Lesson
+const question2Content_6 = [
+    'Please access our website to make a lesson reservation.',
+    'The website shows the available lesson times, so choose the one that suits you best.',
+    'Once you have selected a time, click the button to choose how you would like to pay.',
+    'After choosing your payment method, fill in the personal details form before completing your booking.',
+    'The form asks for details such as your full name and address.',
+    'Once you have completed your booking, you will receive a confirmation email.',
+];
+
+// UPDATE - Topic: How to Make Special Fruit Juice
+const question2Content_7 = [
+    'Here are the steps I follow to prepare my special juice at home.',
+    'To prepare the juice, take two fresh apples and cut them into little chunks.',
+    'Get an orange, slice it into pieces of the same size as the apples, then place all the fruit in a blender.',
+    'Turn on the blender for approximately 60 seconds until the mixture is creamy and well blended.',
+    'If you want a more liquid consistency, pour in a little water and add some ice cubes if desired.',
+    'Adding ice will make the drink cooler and more refreshing before serving it in a glass.',
+];
+
+// UPDATE - Topic: Broc factory
+const question2Content_8 = [
+    'Broc is a historic village in Switzerland.',
+    'The place is well-known for having a factory that produces chocolate.',
+    'The factory\'s owner chose a location close to a river and a railway track.',
+    'These connections made it easy to move goods to and from the factory.',
+    'In addition to convenient transportation, there was sufficient land to construct accommodation for employees and their families.',
+    'Providing employees with suitable living conditions is essential to the factory\'s success.',
+];
+
+// UPDATE - Topic: Onna Chaplin
+const question2Content_9 = [
+    'People often bring up Onna Chaplin’s famous family whenever they talk about her life and work.',
+    'She is an actress of Spanish and British background who has established herself in the film industry.',
+    'She has become well-known for taking roles in various films.',
+    'In addition to her own performances, many audiences recognise her as the daughter of a famous actor.',
+    'Her father became famous for playing unforgettable roles in films.',
+    'Although he is still famous, she rarely talks about him during interviews as she wants to achieve success through her own abilities.',
+];
+
+// UPDATE - Topic: Stone Tower
+const question2Content_10 = [
+    'During that period, the entire island was covered with numerous stones.',
+    'The people who settled there used the rocks to construct the well-known tower that still stands on the hill today.',
+    'Being situated at such a high point allowed them to spot ships a long distance away across the sea.',
+    'This provided an important benefit, as enemies could not launch an unexpected naval attack.',
+    'As a result, the island was safe for many hundreds of years.',
+];
+
+// UPDATE - Topic: Tea in Turkey
+const question2Content_11 = [
+    'In Turkey, tea is part of daily life, not just a drink.',
+    'It is prepared using two teapots placed one above the other.',
+    'The lower teapot contains boiling water, while the upper one contains concentrated tea.',
+    'When someone comes to visit, the host serves a small amount of tea from the upper pot into a glass.',
+    'Next, the host pours in some hot water, allowing visitors to decide how strong they want their tea.',
+    'In the end, the visitor puts in some sugar and enjoys the tea gradually while spending time with friends.',
+];
+
 const questionSets = [
     question2Content_1,
     question2Content_2,
     question2Content_3,
     question2Content_4,
     question2Content_5,
+    question2Content_6,
+    question2Content_7,
+    question2Content_8,
+    question2Content_9,
+    question2Content_10,
+    question2Content_11,
 ];
 
 window.questionSets = questionSets;
@@ -63,6 +128,12 @@ const questheader1 = {
     question2Content_3: "Artificial Intelligence (2)",
     question2Content_4: "Wellness Fair",
     question2Content_5: "Homework next week",
+    question2Content_6: "Scheduling a Lesson",
+    question2Content_7: "How to Make Special Fruit Juice",
+    question2Content_8: "Broc factory",
+    question2Content_9: "Onna Chaplin",
+    question2Content_10: "Stone Tower",
+    question2Content_11: "Tea in Turkey",
 };
 
 function getQuestHeaders(obj) {
@@ -356,6 +427,95 @@ if (document.readyState === 'loading') {
           "You might not find all the information mentioned, but you will find a place with similarities",
           "When collecting information about these three aspects, you can compare them with places in your own country",
           "This comparison will help you find common ground between the countries"
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "title": "UPDATE T12/2026",
+      "data": {
+        "topic": "Scheduling a Lesson",
+        "sentences": [
+          "Please access our website to make a lesson reservation.",
+          "The website shows the available lesson times, so choose the one that suits you best.",
+          "Once you have selected a time, click the button to choose how you would like to pay.",
+          "After choosing your payment method, fill in the personal details form before completing your booking.",
+          "The form asks for details such as your full name and address.",
+          "Once you have completed your booking, you will receive a confirmation email."
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "title": "UPDATE",
+      "data": {
+        "topic": "How to Make Special Fruit Juice",
+        "sentences": [
+          "Here are the steps I follow to prepare my special juice at home.",
+          "To prepare the juice, take two fresh apples and cut them into little chunks.",
+          "Get an orange, slice it into pieces of the same size as the apples, then place all the fruit in a blender.",
+          "Turn on the blender for approximately 60 seconds until the mixture is creamy and well blended.",
+          "If you want a more liquid consistency, pour in a little water and add some ice cubes if desired.",
+          "Adding ice will make the drink cooler and more refreshing before serving it in a glass."
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "title": "UPDATE",
+      "data": {
+        "topic": "Broc factory",
+        "sentences": [
+          "Broc is a historic village in Switzerland.",
+          "The place is well-known for having a factory that produces chocolate.",
+          "The factory's owner chose a location close to a river and a railway track.",
+          "These connections made it easy to move goods to and from the factory.",
+          "In addition to convenient transportation, there was sufficient land to construct accommodation for employees and their families.",
+          "Providing employees with suitable living conditions is essential to the factory's success."
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "title": "UPDATE",
+      "data": {
+        "topic": "Onna Chaplin",
+        "sentences": [
+          "People often bring up Onna Chaplin’s famous family whenever they talk about her life and work.",
+          "She is an actress of Spanish and British background who has established herself in the film industry.",
+          "She has become well-known for taking roles in various films.",
+          "In addition to her own performances, many audiences recognise her as the daughter of a famous actor.",
+          "Her father became famous for playing unforgettable roles in films.",
+          "Although he is still famous, she rarely talks about him during interviews as she wants to achieve success through her own abilities."
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "title": "UPDATE",
+      "data": {
+        "topic": "Stone Tower",
+        "sentences": [
+          "During that period, the entire island was covered with numerous stones.",
+          "The people who settled there used the rocks to construct the well-known tower that still stands on the hill today.",
+          "Being situated at such a high point allowed them to spot ships a long distance away across the sea.",
+          "This provided an important benefit, as enemies could not launch an unexpected naval attack.",
+          "As a result, the island was safe for many hundreds of years."
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "title": "UPDATE",
+      "data": {
+        "topic": "Tea in Turkey",
+        "sentences": [
+          "In Turkey, tea is part of daily life, not just a drink.",
+          "It is prepared using two teapots placed one above the other.",
+          "The lower teapot contains boiling water, while the upper one contains concentrated tea.",
+          "When someone comes to visit, the host serves a small amount of tea from the upper pot into a glass.",
+          "Next, the host pours in some hot water, allowing visitors to decide how strong they want their tea.",
+          "In the end, the visitor puts in some sugar and enjoys the tea gradually while spending time with friends."
         ]
       }
     }
