@@ -50,24 +50,276 @@ const paragraph_question5_2 = [
 const question5_keyword_2 = '';
 const question5_meo_2 = "";
 
+const options_3 = [
+    '',
+    "The process of developing effective teamwork skills",
+    "Learning the principles of building strong teams",
+    "Selecting someone to lead the team",
+    "Recognising and developing each person\'s potential",
+    "Preventing common obstacles and challenges",
+    "Something that remains stable during periods of change",
+    "Difficulties that the future will bring",
+];
+
+const paragraph_question5_3 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_3 = '';
+const question5_meo_3 = "";
+
+const options_4 = [
+    '',
+    "A scientific explanation of a particular mental state",
+    "The connection between physical and mental activities",
+    "Using the flow experience in various circumstances",
+    "Finding the right balance between challenge and ability",
+    "Distractions may prevent someone from maintaining concentration",
+    "The negative effects of experiencing flow too intensely",
+    "Developing the ability to manage and regulate flow",
+];
+
+const paragraph_question5_4 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_4 = '';
+const question5_meo_4 = "";
+
+const options_5 = [
+    '',
+    "The traditional perception of urban areas",
+    "The importance of peaceful spaces in cities",
+    "Contemporary parks as places where people can meet and communicate",
+    "The aesthetic value of shared urban areas",
+    "Contributing to environmental improvement",
+    "The duties of professionals responsible for city development",
+    "Adopting innovative ideas in designing public parks",
+];
+
+const paragraph_question5_5 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_5 = '';
+const question5_meo_5 = "";
+
+const options_6 = [
+    '',
+    "Destinations that visitors are already familiar with before reaching them",
+    "The advantages and disadvantages of following a strict timetable",
+    "Keeping your plans flexible and allowing adjustments",
+    "The environmental impact that extends beyond the destination itself",
+    "Distributing visitor numbers across different locations and periods",
+    "Various motivations behind visiting the same destination",
+    "Choices that travellers can consider before beginning their journey",
+];
+
+const paragraph_question5_6 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_6 = '';
+const question5_meo_6 = "";
+
+const options_7 = [
+    '',
+    "Word of mouth is the best recommendation",
+    "Critics are not always right",
+    "Providing a place for discussion",
+    "Technology helps film critics",
+    "The ability to influence audiences",
+    "The history of cinema",
+    "Drawing on one\'s own knowledge",
+];
+
+const paragraph_question5_7 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_7 = '';
+const question5_meo_7 = "";
+
+const options_8 = [
+    '',
+    "Environmental concerns",
+    "An alternative way of travelling",
+    "Meeting tourist needs: A growing challenge",
+    "Staying open to new experiences",
+    "Understanding what really matters",
+    "Seeing how local people actually live",
+    "Opening up new tourist perspectives",
+];
+
+const paragraph_question5_8 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_8 = '';
+const question5_meo_8 = "";
+
+const options_9 = [
+    '',
+    "Dicken for our time",
+    "Difficulties for modern readers",
+    "Keep the reader guessing",
+    "The influence of the media",
+    "Dickens\'s early success",
+    "Trying to protect his property",
+    "Bring the books to life",
+];
+
+const paragraph_question5_9 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_9 = '';
+const question5_meo_9 = "";
+
+const options_10 = [
+    '',
+    "An alternative history of settlement",
+    "Natural barrier to resettlement",
+    "Technology helps uncover the ocean’s secret",
+    "A journey made by stages",
+    "A new evidence that leads to speculation",
+    "Lack of knowledge and skills",
+    "Determination of the explorers through the ages",
+];
+
+const paragraph_question5_10 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_10 = '';
+const question5_meo_10 = "";
+
+const options_11 = [
+    '',
+    "A sensible financial choice",
+    "The price of convenience may be high",
+    "The importance of planning in advance",
+    "The impact of lack of freedom",
+    "The benefits of living with less",
+    "The advantages of having your own space",
+    "A competitive Business",
+];
+
+const paragraph_question5_11 = [
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+    'No paragraph',
+];
+
+const question5_keyword_11 = '';
+const question5_meo_11 = "";
+
 const options = [
     options_1,
     options_2,
+    options_3,
+    options_4,
+    options_5,
+    options_6,
+    options_7,
+    options_8,
+    options_9,
+    options_10,
+    options_11,
 ];
 
 const paragraph_question5 = [
   paragraph_question5_1,
   paragraph_question5_2,
+  paragraph_question5_3,
+  paragraph_question5_4,
+  paragraph_question5_5,
+  paragraph_question5_6,
+  paragraph_question5_7,
+  paragraph_question5_8,
+  paragraph_question5_9,
+  paragraph_question5_10,
+  paragraph_question5_11,
 ];
 
 const meohoc = [
   [question5_keyword_1, question5_meo_1],
   [question5_keyword_2, question5_meo_2],
+  [question5_keyword_3, question5_meo_3],
+  [question5_keyword_4, question5_meo_4],
+  [question5_keyword_5, question5_meo_5],
+  [question5_keyword_6, question5_meo_6],
+  [question5_keyword_7, question5_meo_7],
+  [question5_keyword_8, question5_meo_8],
+  [question5_keyword_9, question5_meo_9],
+  [question5_keyword_10, question5_meo_10],
+  [question5_keyword_11, question5_meo_11],
 ];
 
 const topic_name = {
     topic_1: "Digital Innovation",
     topic_2: "Women Mathematicians (version 4)",
+    topic_3: "Working together",
+    topic_4: "Going under the Flow",
+    topic_5: "The Importance of Public Spaces",
+    topic_6: "Travel",
+    topic_7: "Film Critics",
+    topic_8: "Ecotourism",
+    topic_9: "CHARLES DICKEN",
+    topic_10: "EARLY AUSTRALIA",
+    topic_11: "HOTEL",
 };
 
 const dodai = options.length;
@@ -427,6 +679,276 @@ if (document.readyState === 'loading') {
           "Labels can change perceptions dramatically. The label of 'genius' or 'pioneer' is often reserved for men, but when a woman is labeled in the same way, it challenges stereotypes and forces society to recognize her contributions. This shift in perception is key to breaking down barriers and opening doors for others.",
           "Striving to create gender balance in the workplace and society at large has become a movement. Companies and governments are starting to realize that diverse teams lead to better solutions, yet the struggle for equal representation continues. The push for gender balance is not just about fairness but also about enhancing productivity and creativity.",
           "Uniformity can be a disadvantage in many settings. When everyone is expected to conform to the same mold, innovation and individuality suffer. The story of a diverse team at a tech startup shows how embracing different perspectives led to creative breakthroughs, proving that diversity is a powerful asset."
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Bộ đề 3",
+      "data": {
+        "topic": "Working together",
+        "options": [
+          "",
+          "The process of developing effective teamwork skills",
+          "Learning the principles of building strong teams",
+          "Selecting someone to lead the team",
+          "Recognising and developing each person's potential",
+          "Preventing common obstacles and challenges",
+          "Something that remains stable during periods of change",
+          "Difficulties that the future will bring"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Bộ đề 5",
+      "data": {
+        "topic": "Going under the Flow",
+        "options": [
+          "",
+          "A scientific explanation of a particular mental state",
+          "The connection between physical and mental activities",
+          "Using the flow experience in various circumstances",
+          "Finding the right balance between challenge and ability",
+          "Distractions may prevent someone from maintaining concentration",
+          "The negative effects of experiencing flow too intensely",
+          "Developing the ability to manage and regulate flow"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Bộ đề 7",
+      "data": {
+        "topic": "The Importance of Public Spaces",
+        "options": [
+          "",
+          "The traditional perception of urban areas",
+          "The importance of peaceful spaces in cities",
+          "Contemporary parks as places where people can meet and communicate",
+          "The aesthetic value of shared urban areas",
+          "Contributing to environmental improvement",
+          "The duties of professionals responsible for city development",
+          "Adopting innovative ideas in designing public parks"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Bộ đề 8",
+      "data": {
+        "topic": "Travel",
+        "options": [
+          "",
+          "Destinations that visitors are already familiar with before reaching them",
+          "The advantages and disadvantages of following a strict timetable",
+          "Keeping your plans flexible and allowing adjustments",
+          "The environmental impact that extends beyond the destination itself",
+          "Distributing visitor numbers across different locations and periods",
+          "Various motivations behind visiting the same destination",
+          "Choices that travellers can consider before beginning their journey"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Bộ đề 9",
+      "data": {
+        "topic": "Film Critics",
+        "options": [
+          "",
+          "Word of mouth is the best recommendation",
+          "Critics are not always right",
+          "Providing a place for discussion",
+          "Technology helps film critics",
+          "The ability to influence audiences",
+          "The history of cinema",
+          "Drawing on one's own knowledge"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Bộ đề 10",
+      "data": {
+        "topic": "Ecotourism",
+        "options": [
+          "",
+          "Environmental concerns",
+          "An alternative way of travelling",
+          "Meeting tourist needs: A growing challenge",
+          "Staying open to new experiences",
+          "Understanding what really matters",
+          "Seeing how local people actually live",
+          "Opening up new tourist perspectives"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Bộ đề 11",
+      "data": {
+        "topic": "CHARLES DICKEN",
+        "options": [
+          "",
+          "Dicken for our time",
+          "Difficulties for modern readers",
+          "Keep the reader guessing",
+          "The influence of the media",
+          "Dickens's early success",
+          "Trying to protect his property",
+          "Bring the books to life"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Bộ đề 12",
+      "data": {
+        "topic": "EARLY AUSTRALIA",
+        "options": [
+          "",
+          "An alternative history of settlement",
+          "Natural barrier to resettlement",
+          "Technology helps uncover the ocean’s secret",
+          "A journey made by stages",
+          "A new evidence that leads to speculation",
+          "Lack of knowledge and skills",
+          "Determination of the explorers through the ages"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
+        ],
+        "tips": {
+          "keyword": "",
+          "meo": ""
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Bộ đề 13",
+      "data": {
+        "topic": "HOTEL",
+        "options": [
+          "",
+          "A sensible financial choice",
+          "The price of convenience may be high",
+          "The importance of planning in advance",
+          "The impact of lack of freedom",
+          "The benefits of living with less",
+          "The advantages of having your own space",
+          "A competitive Business"
+        ],
+        "paragraphs": [
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph",
+          "No paragraph"
         ],
         "tips": {
           "keyword": "",
