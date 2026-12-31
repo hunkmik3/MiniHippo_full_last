@@ -106,6 +106,141 @@ const question2Content_11 = [
     'In the end, the visitor puts in some sugar and enjoys the tea gradually while spending time with friends.',
 ];
 
+// ĐỀ 2025 - Topic: Tom Harper
+const question2Content_12 = [
+    'When he was young, he began writing short stories for a magazine.',
+    'He soon wrote regularly for the magazine, but he was not satisfied.',
+    'He almost left the magazine, but then he decided to create some unusual new characters.',
+    'The characters he imagined were one of the most famous in the world',
+    'This popularity made Tom Harper rich and successful.',
+];
+
+// ĐỀ 2025 - Topic: A scientist’s life - Albert
+const question2Content_13 = [
+    'As a child, he moved to a special school because he was so clever',
+    'His best friend in his new class was a girl named Lavime',
+    'She later became his wife and helped him with his earliest scientific discoveries',
+    'These were so advanced that he soon became famous all over the world',
+    'Princeton University in the USA offered him a job because he was so famous',
+];
+
+// ĐỀ 2025 - Topic: Delivery man
+const question2Content_14 = [
+    'You should arrive at the main office by 6.30am and collect your keys',
+    'In the office, you can also collect a map of your route',
+    'You must follow the route on the map to deliver packages',
+    'When you have completed all deliveries, return to your office',
+    'You must return your keys to the office manager after you get back',
+];
+
+// ĐỀ 2025 - Topic: Enter the conference hall 1
+const question2Content_15 = [
+    'When you arrive at the conference hall, give your booking number.',
+    'A staff member will note this down and give you a welcome pack',
+    'Inside you will find a schedule of events and the information of the key speaker',
+    'If you would like to attend his talk, it will take place in the main hall at midday',
+    'After he finishes, there will be time for questions',
+];
+
+// ĐỀ 2025 - Topic: Quy trình nộp bài papers work
+const question2Content_16 = [
+    'In your account, press \"open new window\"',
+    'When you do this, a new window will open',
+    'Simply drag and drop your files',
+    'Once you put the files there, press the \"send\" button',
+    'After you send your work, you should check your email',
+];
+
+// ĐỀ 2025 - Topic: Traffic lights
+const question2Content_17 = [
+    'They were out of order and the traffic moved very slowly.',
+    'This created long delays in the roads to the city\'s business district.',
+    'As a result of these delays, many people were not able to get to work on time.',
+    'Fortunately, in the evening, the traffic lights were working again.',
+    'Therefore, there were no further delays for people going back home.',
+];
+
+// Bộ đề 18 - Topic: Participate in a race
+const question2Content_18 = [
+    'On your arrival, please go to the information point at the north gate.',
+    'Runners must register here at least 30 minutes before the race starts at 9am.',
+    'To do this, you just need to give us your photo card',
+    'A member of staff will give you a numbered armband to wear.',
+    'Please put this on immediately and join other competitors at the warm-up area.',
+];
+
+// Bộ đề 19 - Topic: Fire instructions
+const question2Content_19 = [
+    'When you hear the alarm, leave your bags and belongings at the desk',
+    'Next, walk calmly to the doors marked Emergency Exit',
+    'Through these doors, there are stairs leading you to the ground floor',
+    'When you reach the bottom of these stairs, leave the building through front entrance',
+    'Outside, gather on the grass and wait for further instructions',
+];
+
+// Bộ đề 20 - Topic: Betty Barr's life
+const question2Content_20 = [
+    'She was born in Shanghai in 1933 to an American mother and a father from Scotland',
+    'At that time, Shanghai was a city filled with many people from different countries',
+    'After she finished school, she went to Wellesley College, a famous university in the USA',
+    'However, she missed China, and applied for a job in Hong Kong, where she taught from 1959 to 1972, and learnt to speak Cantonese, the local language',
+    'In the 1980s, she finally returned to China and still lives with her Shanghai husband, George Wang.',
+];
+
+// Bộ đề 21 - Topic: Instructions for new students
+const question2Content_21 = [
+    'When you arrive at the university, go to the help desk',
+    'A member of staff will ask for your name and your address',
+    'He or she will enter your information into the computer and give you an identification card',
+    'You can use this card to borrow books from library and access lesson materials online',
+    'You will find these in material links on your home page',
+];
+
+// Bộ đề 22 - Topic: Solve a problem
+const question2Content_22 = [
+    'The first step is to find out what you know about the problem',
+    'The next one is to form a hypothesis or an idea based on your information',
+    'Then, you need to perform experiments to see if these ideas are true or not',
+    'You can also compare your results with experiments in the past',
+    'In this way, you can add to your knowledge of the subject for future experiments',
+];
+
+// Bộ đề 23 - Topic: Hand in assignment
+const question2Content_23 = [
+    'First, it is a good idea to check your report and correct mistakes',
+    'When you are sure there are no mistakes left, print out your report',
+    'Next, complete a cover sheet with your name and your student number, and attach it to your printed assignment',
+    'Bring your assignment with the attached cover sheet to the front desk in the main hall',
+    'The staff member will take your report and confirm that everything is complete',
+];
+
+// Bộ đề 24 - Topic: Key card
+const question2Content_24 = [
+    'To enter the building and use the lift, you will need your key card',
+    'If you lose this, you will need to see the staff member at the front desk',
+    'He or she will ask for your name and your flat number, and then will write these down',
+    'You will also need to show you identification card',
+    'He or she will make a copy of it and give you a new key card',
+];
+
+// Bộ đề 25 - Topic: Buying a new house
+const question2Content_25 = [
+    'The first and most important thing is to choose the location',
+    'In order to choose the right place, you need to consider several factors',
+    'The most important of these to look at is the price of homes',
+    'Other factors to look at is the place of employment, shops and schools',
+    'Such requirements of course depend on your personal circumstances',
+];
+
+// Bộ đề 26 - Topic: Using public cycle
+const question2Content_26 = [
+    'Go to the collection point and click on the screen to choose the bike with your bank card',
+    'Choose \"hire the cycle\" on the screen and then follow the instructions to receive an unlock code.',
+    'Enter the code on the lock of the bike and wait for the green lights',
+    'When the light comes, you can unlock your bike and start your journey',
+    'When you finish your journey, return the bike to any empty collection point',
+];
+
 const questionSets = [
     question2Content_1,
     question2Content_2,
@@ -118,6 +253,21 @@ const questionSets = [
     question2Content_9,
     question2Content_10,
     question2Content_11,
+    question2Content_12,
+    question2Content_13,
+    question2Content_14,
+    question2Content_15,
+    question2Content_16,
+    question2Content_17,
+    question2Content_18,
+    question2Content_19,
+    question2Content_20,
+    question2Content_21,
+    question2Content_22,
+    question2Content_23,
+    question2Content_24,
+    question2Content_25,
+    question2Content_26,
 ];
 
 window.questionSets = questionSets;
@@ -134,6 +284,21 @@ const questheader1 = {
     question2Content_9: "Onna Chaplin",
     question2Content_10: "Stone Tower",
     question2Content_11: "Tea in Turkey",
+    question2Content_12: "Tom Harper",
+    question2Content_13: "A scientist’s life - Albert",
+    question2Content_14: "Delivery man",
+    question2Content_15: "Enter the conference hall 1",
+    question2Content_16: "Quy trình nộp bài papers work",
+    question2Content_17: "Traffic lights",
+    question2Content_18: "Participate in a race",
+    question2Content_19: "Fire instructions",
+    question2Content_20: "Betty Barr\'s life",
+    question2Content_21: "Instructions for new students",
+    question2Content_22: "Solve a problem",
+    question2Content_23: "Hand in assignment",
+    question2Content_24: "Key card",
+    question2Content_25: "Buying a new house",
+    question2Content_26: "Using public cycle",
 };
 
 function getQuestHeaders(obj) {
@@ -516,6 +681,216 @@ if (document.readyState === 'loading') {
           "When someone comes to visit, the host serves a small amount of tea from the upper pot into a glass.",
           "Next, the host pours in some hot water, allowing visitors to decide how strong they want their tea.",
           "In the end, the visitor puts in some sugar and enjoys the tea gradually while spending time with friends."
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "Tom Harper",
+        "sentences": [
+          "When he was young, he began writing short stories for a magazine.",
+          "He soon wrote regularly for the magazine, but he was not satisfied.",
+          "He almost left the magazine, but then he decided to create some unusual new characters.",
+          "The characters he imagined were one of the most famous in the world",
+          "This popularity made Tom Harper rich and successful."
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "A scientist’s life - Albert",
+        "sentences": [
+          "As a child, he moved to a special school because he was so clever",
+          "His best friend in his new class was a girl named Lavime",
+          "She later became his wife and helped him with his earliest scientific discoveries",
+          "These were so advanced that he soon became famous all over the world",
+          "Princeton University in the USA offered him a job because he was so famous"
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "Delivery man",
+        "sentences": [
+          "You should arrive at the main office by 6.30am and collect your keys",
+          "In the office, you can also collect a map of your route",
+          "You must follow the route on the map to deliver packages",
+          "When you have completed all deliveries, return to your office",
+          "You must return your keys to the office manager after you get back"
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "Enter the conference hall 1",
+        "sentences": [
+          "When you arrive at the conference hall, give your booking number.",
+          "A staff member will note this down and give you a welcome pack",
+          "Inside you will find a schedule of events and the information of the key speaker",
+          "If you would like to attend his talk, it will take place in the main hall at midday",
+          "After he finishes, there will be time for questions"
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "Quy trình nộp bài papers work",
+        "sentences": [
+          "In your account, press \"open new window\"",
+          "When you do this, a new window will open",
+          "Simply drag and drop your files",
+          "Once you put the files there, press the \"send\" button",
+          "After you send your work, you should check your email"
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "title": "ĐỀ 2025",
+      "data": {
+        "topic": "Traffic lights",
+        "sentences": [
+          "They were out of order and the traffic moved very slowly.",
+          "This created long delays in the roads to the city's business district.",
+          "As a result of these delays, many people were not able to get to work on time.",
+          "Fortunately, in the evening, the traffic lights were working again.",
+          "Therefore, there were no further delays for people going back home."
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "title": "Bộ đề 18",
+      "data": {
+        "topic": "Participate in a race",
+        "sentences": [
+          "On your arrival, please go to the information point at the north gate.",
+          "Runners must register here at least 30 minutes before the race starts at 9am.",
+          "To do this, you just need to give us your photo card",
+          "A member of staff will give you a numbered armband to wear.",
+          "Please put this on immediately and join other competitors at the warm-up area."
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "title": "Bộ đề 19",
+      "data": {
+        "topic": "Fire instructions",
+        "sentences": [
+          "When you hear the alarm, leave your bags and belongings at the desk",
+          "Next, walk calmly to the doors marked Emergency Exit",
+          "Through these doors, there are stairs leading you to the ground floor",
+          "When you reach the bottom of these stairs, leave the building through front entrance",
+          "Outside, gather on the grass and wait for further instructions"
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "title": "Bộ đề 20",
+      "data": {
+        "topic": "Betty Barr's life",
+        "sentences": [
+          "She was born in Shanghai in 1933 to an American mother and a father from Scotland",
+          "At that time, Shanghai was a city filled with many people from different countries",
+          "After she finished school, she went to Wellesley College, a famous university in the USA",
+          "However, she missed China, and applied for a job in Hong Kong, where she taught from 1959 to 1972, and learnt to speak Cantonese, the local language",
+          "In the 1980s, she finally returned to China and still lives with her Shanghai husband, George Wang."
+        ]
+      }
+    },
+    {
+      "id": 21,
+      "title": "Bộ đề 21",
+      "data": {
+        "topic": "Instructions for new students",
+        "sentences": [
+          "When you arrive at the university, go to the help desk",
+          "A member of staff will ask for your name and your address",
+          "He or she will enter your information into the computer and give you an identification card",
+          "You can use this card to borrow books from library and access lesson materials online",
+          "You will find these in material links on your home page"
+        ]
+      }
+    },
+    {
+      "id": 22,
+      "title": "Bộ đề 22",
+      "data": {
+        "topic": "Solve a problem",
+        "sentences": [
+          "The first step is to find out what you know about the problem",
+          "The next one is to form a hypothesis or an idea based on your information",
+          "Then, you need to perform experiments to see if these ideas are true or not",
+          "You can also compare your results with experiments in the past",
+          "In this way, you can add to your knowledge of the subject for future experiments"
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "title": "Bộ đề 23",
+      "data": {
+        "topic": "Hand in assignment",
+        "sentences": [
+          "First, it is a good idea to check your report and correct mistakes",
+          "When you are sure there are no mistakes left, print out your report",
+          "Next, complete a cover sheet with your name and your student number, and attach it to your printed assignment",
+          "Bring your assignment with the attached cover sheet to the front desk in the main hall",
+          "The staff member will take your report and confirm that everything is complete"
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "title": "Bộ đề 24",
+      "data": {
+        "topic": "Key card",
+        "sentences": [
+          "To enter the building and use the lift, you will need your key card",
+          "If you lose this, you will need to see the staff member at the front desk",
+          "He or she will ask for your name and your flat number, and then will write these down",
+          "You will also need to show you identification card",
+          "He or she will make a copy of it and give you a new key card"
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "title": "Bộ đề 25",
+      "data": {
+        "topic": "Buying a new house",
+        "sentences": [
+          "The first and most important thing is to choose the location",
+          "In order to choose the right place, you need to consider several factors",
+          "The most important of these to look at is the price of homes",
+          "Other factors to look at is the place of employment, shops and schools",
+          "Such requirements of course depend on your personal circumstances"
+        ]
+      }
+    },
+    {
+      "id": 26,
+      "title": "Bộ đề 26",
+      "data": {
+        "topic": "Using public cycle",
+        "sentences": [
+          "Go to the collection point and click on the screen to choose the bike with your bank card",
+          "Choose \"hire the cycle\" on the screen and then follow the instructions to receive an unlock code.",
+          "Enter the code on the lock of the bike and wait for the green lights",
+          "When the light comes, you can unlock your bike and start your journey",
+          "When you finish your journey, return the bike to any empty collection point"
         ]
       }
     }
