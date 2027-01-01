@@ -1414,7 +1414,7 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
                 <div class="form-section">
                     <h3><i class="bi bi-clipboard-data"></i> DS Trả BTVN</h3>
                     <p class="text-muted mb-3" style="font-size: 0.82rem;">
-                        Xem và export danh sách học viên đã nộp BTVN theo từng buổi.
+                        Xem và export danh sách nộp BTVN theo từng buổi, kèm tiến độ: Hoàn thành / Trễ deadline / Chưa làm.
                     </p>
 
                     <div class="filter-bar mb-3">
@@ -1431,6 +1431,10 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
                             title="Xuất bài Writing BTVN theo lớp / buổi đang chọn — mỗi học viên 1 file Word, nén trong 1 file .zip">
                             <i class="bi bi-file-earmark-word me-1"></i>Xuất Word (Writing)
                         </button>
+                    </div>
+
+                    <div id="sub-missing-hint" class="alert alert-light border py-2 px-3 small" style="display: none;">
+                        <i class="bi bi-info-circle me-1"></i>Chọn một lớp để bảng liệt kê cả học viên <strong>chưa làm</strong>. File Export CSV luôn có đủ.
                     </div>
 
                     <!-- Submissions Table -->
@@ -1450,6 +1454,7 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
                                     <th>Lớp</th>
                                     <th>Loại bài</th>
                                     <th>BTVN buổi</th>
+                                    <th>Tiến độ</th>
                                     <th>Key</th>
                                     <th>Chi tiết</th>
                                 </tr>
@@ -1468,7 +1473,16 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
                     <div id="sub-summary" class="mt-3" style="display: none;">
                         <div class="d-flex gap-3 flex-wrap">
                             <span class="badge bg-light text-dark border" style="font-size: 0.82rem;">
-                                <i class="bi bi-people me-1"></i>Tổng dòng: <strong id="sub-total">0</strong>
+                                <i class="bi bi-people me-1"></i>Đã nộp: <strong id="sub-total">0</strong>
+                            </span>
+                            <span class="badge bg-light text-dark border" style="font-size: 0.82rem;">
+                                Hoàn thành: <strong id="sub-progress-done">0</strong>
+                            </span>
+                            <span class="badge bg-light text-dark border" style="font-size: 0.82rem;">
+                                Trễ deadline: <strong id="sub-progress-late">0</strong>
+                            </span>
+                            <span class="badge bg-light text-dark border" style="font-size: 0.82rem;">
+                                Chưa làm: <strong id="sub-progress-missing">0</strong>
                             </span>
                             <span class="badge bg-light text-dark border" style="font-size: 0.82rem;">
                                 <i class="bi bi-check-circle text-success me-1"></i>Đã làm Key: <strong id="sub-submitted">0</strong>
@@ -1787,6 +1801,7 @@ HV002,,Trần Thị B,0912345678,2,2025-04-01,2025-12-31,Lớp 18h 246,Lớp h�
 
     <!-- Module JS -->
     <script src="js/docx_writer.js"></script>
+    <script src="js/ai_grading.js"></script>
     <script src="js/admin_lop_hoc.js"></script>
     <script src="js/copy_paste_guard.js"></script>
     <script src="js/rich_toolbar.js"></script>

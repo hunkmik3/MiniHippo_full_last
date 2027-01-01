@@ -946,18 +946,15 @@ async function resolveAccessContext() {
 
   const sessionMeta = resolveSessionMeta(classSet, SESSION);
   const deadline = toDate(sessionMeta?.deadline);
-  const now = Date.now();
-  const locked = !!deadline && now > deadline.getTime();
-  const lockReason = locked
-    ? `Buổi ${SESSION} đã quá deadline (${formatDateTimeVi(deadline)}).`
-    : '';
 
+  // Quá deadline vẫn cho làm và nộp; server ghi nhận bài nộp trễ (metadata.is_late).
   ACCESS_CONTEXT = {
     user,
     classSet,
     sessionMeta,
-    locked,
-    lockReason
+    locked: false,
+    lockReason: '',
+    overdueSince: deadline && Date.now() > deadline.getTime() ? deadline : null
   };
 
   return ACCESS_CONTEXT;
@@ -965,8 +962,21 @@ async function resolveAccessContext() {
 
 function ensureSessionUnlockedOrNotify() {
   if (!ACCESS_CONTEXT?.locked) return true;
-  renderAccessDenied(ACCESS_CONTEXT.lockReason || `Buổi ${SESSION} đã quá deadline.`);
+  renderAccessDenied(ACCESS_CONTEXT.lockReason || `Buổi ${SESSION} hiện chưa mở.`);
   return false;
+}
+
+// Dòng nhắc phía trên bài làm khi buổi đã quá deadline.
+function renderOverdueNotice() {
+  const deadline = ACCESS_CONTEXT?.overdueSince;
+  const pageContainer = document.getElementById('pageContent');
+  if (PREVIEW_MODE || !deadline || !pageContainer || document.getElementById('overdueNotice')) return;
+  pageContainer.insertAdjacentHTML('beforebegin', `
+    <div id="overdueNotice" class="alert alert-warning py-2 px-3 mx-auto mb-3 small" role="alert" style="max-width:min(1060px, calc(100vw - 2rem));">
+      <i class="bi bi-clock-history me-1"></i>Buổi ${SESSION} đã quá deadline (${esc(formatDateTimeVi(deadline))}).
+      Bạn vẫn làm và nộp bài được, bài sẽ được ghi nhận là <strong>nộp trễ</strong>.
+      Nếu trước đó bạn đã nộp đúng hạn thì vẫn tính là hoàn thành.
+    </div>`);
 }
 
 function inferHomeworkSessionType() {
@@ -1081,7 +1091,7 @@ async function postPracticeResult(body) {
     const data = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, data };
     lastError = data?.error || `Lỗi máy chủ (HTTP ${res.status})`;
-    // Lỗi nghiệp vụ (quá deadline, không thuộc lớp, hết phiên...) — gửi lại không giúp.
+    // Lỗi nghiệp vụ (không thuộc lớp, hết phiên...) — gửi lại không giúp.
     if (res.status < 500 && res.status !== 429) break;
   }
   return { ok: false, error: lastError };
@@ -1144,13 +1154,17 @@ function homeworkSaveStatusHtml() {
   </div>`;
 }
 
-function setHomeworkSaveStatus(state, message = '') {
+function setHomeworkSaveStatus(state, message = '', saved = []) {
   const el = document.getElementById('homeworkSaveStatus');
   if (!el) return;
   if (state === 'pending') {
     el.innerHTML = '<span class="badge bg-light text-dark border"><span class="spinner-border spinner-border-sm me-1"></span>Đang lưu bài vào lịch sử bài học...</span>';
   } else if (state === 'ok') {
-    el.innerHTML = '<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Đã lưu bài vào lịch sử bài học</span>';
+    const late = saved.some((metadata) => metadata.is_late === true);
+    const withAi = saved.some((metadata) => metadata.ai_grading);
+    el.innerHTML = `<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Đã lưu bài vào lịch sử bài học</span>
+      ${late ? '<span class="badge bg-danger ms-1"><i class="bi bi-clock-history me-1"></i>Trễ deadline</span>' : ''}
+      ${withAi ? '<div class="small text-muted mt-2"><i class="bi bi-robot me-1"></i>AI đang nhận xét và sửa lỗi bài này (thường 1–6 phút). Xem trong mục <a href="lesson_history.html">Lịch sử bài học</a>.</div>' : ''}`;
   } else {
     el.innerHTML = `
       <div class="alert alert-danger py-2 px-3 mb-0 d-inline-block text-start small">
@@ -1171,7 +1185,7 @@ function runHomeworkSave(tasks) {
     .then((results) => {
       const failed = results.find((result) => !result?.ok);
       if (failed) setHomeworkSaveStatus('error', failed.error);
-      else setHomeworkSaveStatus('ok');
+      else setHomeworkSaveStatus('ok', '', results.map((result) => result.data?.result?.metadata).filter(Boolean));
     });
 }
 
@@ -3218,6 +3232,7 @@ document.addEventListener('DOMContentLoaded', async function () {
   if (!ensureSessionUnlockedOrNotify()) {
     return;
   }
+  renderOverdueNotice();
 
   const sessionKey = `${ACTIVE_BAND}-${SESSION}`;
   const session = await resolveSessionForRuntime(sessionKey);
@@ -4844,7 +4859,7 @@ function renderWritingChat(page) {
 }
 
 /* ═══════════════════════════════════════════════════════
-   WRITING – Submit (Lớp Học không còn AI chấm/sửa lỗi — giáo viên chấm & trả bài)
+   WRITING – Submit (giáo viên chấm & trả bài; buổi 4–7 có thêm AI nhận xét)
    ═══════════════════════════════════════════════════════ */
 
 let WRITING_SUBMISSION_PROMISE = null;

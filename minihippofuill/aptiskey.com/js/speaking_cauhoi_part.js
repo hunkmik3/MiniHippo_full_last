@@ -753,17 +753,6 @@
         }) || null;
     }
 
-    function formatDateTimeVi(date) {
-        if (!date) return '';
-        return date.toLocaleString('vi-VN', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-    }
-
     async function resolveAccessContext() {
         if (!buoiId) return accessContext;
 
@@ -882,15 +871,12 @@
         }
 
         var sessionMeta = resolveSessionMeta(selectedClass, sessionNumber);
-        var deadline = toDate(sessionMeta && sessionMeta.deadline);
-        var locked = !!deadline && Date.now() > deadline.getTime();
 
+        // Quá deadline vẫn cho làm, server ghi nhận bài nộp trễ.
         accessContext.classSet = selectedClass;
         accessContext.sessionMeta = sessionMeta || null;
-        accessContext.locked = locked;
-        accessContext.lockReason = locked
-            ? ('Buổi ' + sessionNumber + ' đã quá deadline (' + formatDateTimeVi(deadline) + ').')
-            : '';
+        accessContext.locked = false;
+        accessContext.lockReason = '';
 
         return accessContext;
     }

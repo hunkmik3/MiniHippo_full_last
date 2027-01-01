@@ -5,15 +5,21 @@
 // Trang gọi chèn chỗ trống vào HTML của mình rồi gọi mount():
 //   AiGrading.overviewSlot('writing')        điểm ước tính + nhận xét chung + trạng thái
 //   AiGrading.answerSlot('writing', key)     nhận xét từng câu
-//   AiGrading.mount(root, { api, result, auto })
+//   AiGrading.mount(root, { api, result, auto, keepOthers })
 // auto = true: chưa chấm thì gửi chấm luôn. auto = false (admin): hiện nút "Chấm AI".
+// keepOthers = true: không dừng các bài đang theo dõi khác (1 khung có nhiều bài nộp).
 // Đối tác chấm 1–6 phút nên trang tự hỏi lại 10 giây/lần khi đang mở.
+//
+// BTVN Lớp Học (buổi 4–7): AI chỉ nhận xét + sửa lỗi, không hiện band/điểm. Một bài nộp có
+// thể gửi thành nhiều phần → trạng thái nằm ở ai_grading.writing, .writing_2, ...
 // ===================================================================
 (() => {
     const ENDPOINTS = {
         practice: '/api/practice_results/ai-grade',
         vstep: '/api/vstep/ai/grade'
     };
+    // Các buổi Lớp Học có AI nhận xét (giống server/api/_utils/classSessions.js).
+    const CLASS_AI_SESSIONS = [4, 5, 6, 7];
     const BUCKETS = { writing: 'ai_writing', speaking: 'ai_speaking' };
     const FINISHED = ['completed', 'needs_review'];
     const POLL_MS = 10 * 1000;
@@ -169,6 +175,32 @@
             </div>`;
     }
 
+    // Lớp Học: gộp nhận xét của mọi phần đã xong vào 1 khung, không có điểm/band.
+    function renderComments(states) {
+        const seen = {};
+        const parts = states.flatMap((state) => (state.overview?.parts || []).map((part) => {
+            seen[part.part] = (seen[part.part] || 0) + 1;
+            const title = `Part ${escapeHtml(part.part)}${seen[part.part] > 1 ? ` (bài ${seen[part.part]})` : ''}`;
+            const notes = PART_NOTES.filter((key) => part[key]);
+            return `
+                <div class="mt-2 border rounded bg-white px-2 py-1">
+                    <div class="small"><strong>${title}</strong></div>
+                    ${part.summary ? `<div class="small mt-1">${multiline(part.summary)}</div>` : ''}
+                    ${notes.map((key) => `<div class="small mt-1"><strong>${LABELS[key]}:</strong> ${multiline(part[key])}</div>`).join('')}
+                    ${renderList('Nên ưu tiên', part.priorities, '#b35c00')}
+                </div>`;
+        }));
+        const priorities = [...new Set(states.flatMap((state) => state.overview?.priorities || []))];
+        return `
+            <div class="p-3 border rounded mb-2 text-start" style="background:#f6f9ff;">
+                <strong><i class="bi bi-robot me-1"></i>AI nhận xét chung</strong>
+                ${states.filter((state) => state.note).map((state) => `<div class="small mt-1" style="color:#b35c00;">${escapeHtml(state.note)}</div>`).join('')}
+                ${renderList('Nên ưu tiên', priorities, '#b35c00')}
+                ${parts.join('')}
+                <div class="small text-muted mt-2">AI sửa lỗi và góp ý để bạn tham khảo, giáo viên vẫn là người đánh giá bài. Xem chi tiết ở từng câu bên dưới.</div>
+            </div>`;
+    }
+
     const SPINNER = '<span class="spinner-border spinner-border-sm me-1"></span>';
 
     function box(html, icon = '<i class="bi bi-robot me-1"></i>') {
@@ -180,8 +212,9 @@
     }
 
     // Trạng thái chưa có kết quả → câu thông báo.
-    function renderStatus(state, { auto, hasOldGrading }) {
+    function renderStatus(state, { auto, hasOldGrading, commentsOnly }) {
         const status = state?.status;
+        if (commentsOnly) return renderCommentStatus(state, auto);
         if (['sending', 'queued', 'processing'].includes(status)) {
             return box('AI đang chấm bài, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', SPINNER);
         }
@@ -199,14 +232,38 @@
         return box(`${hasOldGrading ? 'Nhận xét bên dưới là của AI trước đây.' : 'Bài này chưa được AI chấm.'}${button('Chấm AI')}`);
     }
 
-    // Bài Lớp Học và bài test Aptis do giáo viên chấm, không dùng AI.
+    function renderCommentStatus(state, auto) {
+        const status = state?.status;
+        if (['sending', 'queued', 'processing'].includes(status)) {
+            return box('AI đang đọc bài để nhận xét và sửa lỗi, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', SPINNER);
+        }
+        if (status === 'error') return box('Chưa gửi được bài cho AI, đang tự thử lại...', SPINNER);
+        const adminButton = auto ? '' : button('Thử lại');
+        if (status === 'limit') return box(`Hôm nay AI đã hết lượt. Mở lại bài này từ ngày mai để AI nhận xét.${adminButton}`, '<i class="bi bi-hourglass-split me-1"></i>');
+        if (status === 'unsupported') return box(`AI chưa đọc được đề của buổi này, giáo viên sẽ nhận xét.${adminButton}`, '<i class="bi bi-info-circle me-1"></i>');
+        if (status === 'failed') {
+            if (state.code === 'recording_unreadable') return box('AI không đọc được file ghi âm của bài này, giáo viên sẽ nhận xét.', '<i class="bi bi-exclamation-circle me-1"></i>');
+            return box(`AI chưa nhận xét được bài này.${button('Thử lại')}`, '<i class="bi bi-exclamation-circle me-1"></i>');
+        }
+        return auto ? '' : box(`Bài này chưa có nhận xét của AI.${button('AI nhận xét')}`);
+    }
+
+    function isHomework(metadata) {
+        return String(metadata?.submission_kind || '').toLowerCase() === 'homework';
+    }
+
+    // Bài test Aptis và các buổi Lớp Học khác buổi 4–7 do giáo viên chấm, không dùng AI.
     function isTeacherGraded(metadata) {
-        return ['homework', 'aptis_test'].includes(String(metadata?.submission_kind || '').toLowerCase());
+        if (isHomework(metadata)) {
+            return !['B1', 'B2'].includes(String(metadata.band || '').toUpperCase())
+                || !CLASS_AI_SESSIONS.includes(Number(metadata.session_number));
+        }
+        return String(metadata?.submission_kind || '').toLowerCase() === 'aptis_test';
     }
 
     // ---------- Gắn vào trang ----------
 
-    let activeWatch = null;
+    const activeWatches = new Set();
 
     function overviewSlot(skill) {
         return `<div data-ai-overview="${escapeHtml(skill)}"></div>`;
@@ -217,18 +274,19 @@
     }
 
     function stop() {
-        if (!activeWatch) return;
-        activeWatch.stopped = true;
-        clearTimeout(activeWatch.timer);
-        activeWatch = null;
+        activeWatches.forEach((watch) => {
+            watch.stopped = true;
+            clearTimeout(watch.timer);
+        });
+        activeWatches.clear();
     }
 
     // result.metadata được cập nhật tại chỗ khi có kết quả mới (mở lại không phải tải lại).
-    function mount(root, { api, result, auto = true } = {}) {
-        stop();
+    function mount(root, { api, result, auto = true, keepOthers = false } = {}) {
+        if (!keepOthers) stop();
         if (!root || !result?.id || !ENDPOINTS[api]) return;
         const watch = { stopped: false, timer: null, startedAt: Date.now() };
-        activeWatch = watch;
+        activeWatches.add(watch);
         const metadata = result.metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
         const answerSlots = [...root.querySelectorAll('[data-ai-answer]')];
         const skills = [...new Set(answerSlots.map((slot) => slot.dataset.aiAnswer))];
@@ -236,10 +294,30 @@
 
         const gradingOf = (skill, key) => (metadata[BUCKETS[skill]] || {})[key];
         const slotsOf = (skill) => answerSlots.filter((slot) => slot.dataset.aiAnswer === skill);
-        const stateOf = (skill) => (metadata.ai_grading || {})[skill];
+        const commentsOnly = isHomework(metadata);
+        // Một kỹ năng có thể có nhiều phần: writing, writing_2...
+        const statesOf = (skill) => Object.keys(metadata.ai_grading || {}).sort()
+            .filter((slot) => slot === skill || slot.startsWith(`${skill}_`))
+            .map((slot) => metadata.ai_grading[slot]);
+        const isFinished = (state) => FINISHED.includes(state?.status);
+        const allFinished = (skill) => statesOf(skill).length > 0 && statesOf(skill).every(isFinished);
         const hasOldGrading = (skill) => slotsOf(skill).some((slot) => gradingOf(skill, slot.dataset.aiKey));
         const allGraded = (skill) => slotsOf(skill).every((slot) => gradingOf(skill, slot.dataset.aiKey));
-        const isPending = (state) => ['sending', 'queued', 'processing', 'error'].includes(state?.status);
+        const hasPending = (skill) => statesOf(skill).some((state) => ['sending', 'queued', 'processing', 'error'].includes(state?.status));
+
+        const overviewHtml = (skill, message) => {
+            const states = statesOf(skill);
+            const finished = states.filter(isFinished);
+            const options = { auto: auto && !message, hasOldGrading: hasOldGrading(skill), commentsOnly };
+            const done = commentsOnly ? (finished.length ? renderComments(finished) : '') : finished.map(renderOverview).join('');
+            if (message && !finished.length && !options.hasOldGrading) {
+                return box(message, '<i class="bi bi-exclamation-circle me-1"></i>');
+            }
+            if (!states.length) return renderStatus(null, options);
+            // Nhiều phần cùng trạng thái thì chỉ báo 1 lần.
+            const waiting = new Set(states.filter((state) => !isFinished(state)).map((state) => renderStatus(state, options)));
+            return [...waiting].join('') + done;
+        };
 
         const paint = (message = '') => {
             answerSlots.forEach((slot) => {
@@ -248,16 +326,13 @@
             root.querySelectorAll('[data-ai-overview]').forEach((slot) => {
                 const skill = slot.dataset.aiOverview;
                 if (!skills.includes(skill)) return;
-                const state = stateOf(skill);
-                if (FINISHED.includes(state?.status)) slot.innerHTML = renderOverview(state);
-                else if (message && !hasOldGrading(skill)) slot.innerHTML = box(message, '<i class="bi bi-exclamation-circle me-1"></i>');
-                else slot.innerHTML = renderStatus(state, { auto: auto && !message, hasOldGrading: hasOldGrading(skill) });
-                slot.querySelector('[data-ai-start]')?.addEventListener('click', () => request('start'));
+                slot.innerHTML = overviewHtml(skill, message);
+                slot.querySelectorAll('[data-ai-start]').forEach((item) => item.addEventListener('click', () => request('start')));
             });
         };
 
         const schedule = () => {
-            if (watch.stopped || !skills.some((skill) => isPending(stateOf(skill)))) return;
+            if (watch.stopped || !skills.some(hasPending)) return;
             if (Date.now() - watch.startedAt > MAX_POLL_MS) return;
             watch.timer = setTimeout(tick, POLL_MS);
         };
@@ -286,11 +361,13 @@
                 if (Object.keys(data.states || {}).length) metadata.ai_grading = data.states;
                 Object.entries(data.answers || {}).forEach(([skill, answers]) => { metadata[BUCKETS[skill]] = answers; });
                 if (!Object.keys(data.states || {}).length && !skills.some(hasOldGrading)) {
-                    message = 'Bài này không có dữ liệu để AI chấm.';
+                    message = commentsOnly
+                        ? 'Không có câu nào để AI nhận xét (bài để trống, hoặc câu hỏi của buổi đã được sửa sau khi học viên nộp).'
+                        : 'Bài này không có dữ liệu để AI chấm.';
                 }
             } catch (error) {
                 // Đang chờ kết quả mà rớt mạng → giữ nguyên thông báo, lần hỏi sau thử lại.
-                if (!skills.some((skill) => isPending(stateOf(skill)))) message = escapeHtml(error.message);
+                if (!skills.some(hasPending)) message = escapeHtml(error.message);
             }
             if (watch.stopped) return;
             paint(message);
@@ -298,8 +375,8 @@
         }
 
         paint();
-        const unfinished = skills.filter((skill) => !FINISHED.includes(stateOf(skill)?.status));
-        const needsRequest = unfinished.some((skill) => stateOf(skill) || (auto && !allGraded(skill)));
+        const needsRequest = skills.filter((skill) => !allFinished(skill))
+            .some((skill) => statesOf(skill).length || (auto && !allGraded(skill)));
         if (needsRequest) request(auto ? 'ensure' : 'check');
     }
 

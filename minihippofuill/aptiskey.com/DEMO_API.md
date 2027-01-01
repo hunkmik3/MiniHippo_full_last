@@ -83,6 +83,12 @@ Cứ gọi thẳng `detailUrl` là đúng, không cần phân biệt.
 `embedUrl` = trang giao diện thật tương ứng trong bộ `demo_export/` (đường dẫn tương
 đối so với thư mục đó), đã kèm sẵn tham số. Mọi bài đều có — kể cả "học theo câu hỏi".
 
+**Nhóm `lop_hoc_writing` / `lop_hoc_speaking`** (có `"purpose": "grading"`) là câu hỏi
+buổi 4–7 của Lớp Học, chỉ để hệ thống chấm AI đọc đề, **không phải bài học thử**. Web bán
+khoá học bỏ qua nhóm có `purpose: "grading"`; các bài này không có `embedUrl` (`null`).
+Đề loại này có thể thiếu Part (`questions2: {}`, `question4_1_text: ""`) và số câu mỗi
+Part khác đề chuẩn.
+
 ### GET `/api/lessons/demo-lesson?id=<ID>`
 
 Nội dung 1 bài "học theo câu hỏi" (Reading/Listening) hoặc 1 bộ đề Writing.

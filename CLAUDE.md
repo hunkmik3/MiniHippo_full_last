@@ -164,14 +164,16 @@ Lop Hoc hien luu lop trong `practice_sets` voi logical type `homework_class` tro
   - Ket qua nop qua `/api/practice_results/submit`; admin xem/cham qua list/update/delete.
 - Lop Hoc:
   - Admin quan ly hoc vien/lop/buoi/deadline trong `admin_lop_hoc.js`.
-  - Hoc vien vao `lop_hoc.html` va `buoi_hoc.html`; backend kiem tra assigned_class_id va deadline khi submit homework.
+  - Hoc vien vao `lop_hoc.html` va `buoi_hoc.html`; backend kiem tra assigned_class_id khi submit homework.
+  - Qua deadline van lam va nop duoc: `submit.js` dong dau `metadata.is_late` + `deadline_at` (server tu tinh). Cot "Tien do" o DS Tra BTVN + CSV (Hoan thanh / Tre deadline / Chua lam) tinh theo lan nop DAU TIEN cua (hoc vien, lop, buoi); `is_late` ma deadline da duoc gia han qua luc nop thi thanh Hoan thanh.
+  - Writing/Speaking buoi 4-7 co AI nhan xet + sua loi, KHONG luu/hien band, diem (`withoutScores` trong `partnerGrading.js`). `server/api/_utils/classSessions.js` doi noi dung buoi thanh de Aptis cho doi tac doc qua `/api/lessons/demo-catalog`; khoa cau tra loi o do PHAI giong `js/buoi_hoc.js`. Mot bai nop co the thanh nhieu phan: `ai_grading.writing`, `.writing_2`, `.speaking_2`. Bai nop truoc khi co AI thi giao vien bam nut moi gui.
 - VSTEP:
   - Admin quan ly hoc vien, lop, resources, contents, assignments, results trong `admin_vstep.js`.
   - Hoc vien xem `vstep_bode.html`, `vstep_skill.html`, lam bai trong `vstep_exam.html`.
   - Lesson_exam yeu cau assignment active; submit se dong assignment.
 - Writing:
   - Legacy writing JS goi `/api/ask` de cham/sua bang AI.
-  - Writing/Speaking on thi (Aptis + VSTEP): nop xong gui cham nen, trang thai o `metadata.ai_grading`, nhan xet tung cau o `metadata.ai_writing`/`ai_speaking`. Doi tac cham 1-6 phut nen trang lich su/admin tu hoi `/api/practice_results/ai-grade`, `/api/vstep/ai/grade`. Bai Lop Hoc va bai test Aptis do giao vien cham, khong gui AI. Han muc 200 bai/ngay.
+  - Writing/Speaking on thi (Aptis + VSTEP): nop xong gui cham nen, trang thai o `metadata.ai_grading`, nhan xet tung cau o `metadata.ai_writing`/`ai_speaking`. Doi tac cham 1-6 phut nen trang lich su/admin tu hoi `/api/practice_results/ai-grade`, `/api/vstep/ai/grade`. Bai test Aptis va cac buoi Lop Hoc ngoai buoi 4-7 do giao vien cham, khong gui AI. Han muc 200 bai/ngay.
 - Speaking:
   - Ghi am upload qua `/api/upload-speaking-recording` hoac `/api/upload-audio` speaking submissions path.
 

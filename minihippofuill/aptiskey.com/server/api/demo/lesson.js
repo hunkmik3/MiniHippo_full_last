@@ -16,6 +16,7 @@
 // lần bóc phải gọi GitHub API (có giới hạn lượt gọi) + chạy sandbox.
 
 import { selectFrom, fetchGithubContent } from '../_utils/supabase.js';
+import { findClassItem, parseClassItemId } from '../_utils/classSessions.js';
 import { demoGuard, isAptisLessonPart, cached, CONTENT_TTL_MS } from './_shared.js';
 
 // lessonData.js chạy file bài trong sandbox node:vm — Cloudflare không cho chạy
@@ -125,6 +126,22 @@ export async function buildLessonJson(id) {
   };
 }
 
+// Đề Writing của Lớp Học (buổi 4–7): dựng từ nội dung buổi học, không có file .js.
+async function buildClassLesson(id) {
+  const item = await findClassItem(id, 'writing');
+  if (!item) return NOT_FOUND;
+  const data = { key_id: item.title, ...item.data };
+  return {
+    status: 200,
+    body: {
+      lesson: { id: item.id, part: 'writing', title: item.title, topic: null, numSets: null },
+      data,
+      variables: Object.keys(data),
+      demo: true
+    }
+  };
+}
+
 async function buildSource(id) {
   const loaded = await cached(`lesson-src:${id}`, CONTENT_TTL_MS, () => loadLessonSource(id));
   if (!loaded) return NOT_FOUND;
@@ -148,6 +165,10 @@ export default async function handler(req, res) {
   const format = String(req.query?.format || '').trim().toLowerCase();
 
   try {
+    if (parseClassItemId(id)) {
+      const classResult = await buildClassLesson(id);
+      return res.status(classResult.status).json(classResult.body);
+    }
     const result = format === 'source'
       ? await buildSource(id)
       : await cached(`lesson:${id}`, CONTENT_TTL_MS, () => buildLessonJson(id));

@@ -329,7 +329,7 @@
         if (!sections.length) {
             return '<div class="text-muted small">Không có dữ liệu bài làm Writing chi tiết.</div>';
         }
-        // Chấm AI chỉ dành cho bài ôn thi (bài Lớp Học / bài test do giáo viên chấm).
+        // AI dành cho bài ôn thi và BTVN buổi 4–7 (bài khác do giáo viên chấm).
         const withAi = Boolean(window.AiGrading) && !window.AiGrading.isTeacherGraded(metadata);
         return (withAi ? window.AiGrading.overviewSlot('writing') : '') + sections.map((partKey) => `
             <div class="mb-3">

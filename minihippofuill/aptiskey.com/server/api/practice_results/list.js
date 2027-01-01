@@ -20,7 +20,9 @@ const SUMMARY_METADATA_KEYS = [
   'test_section',
   'test_kind',
   'test_title',
-  'admin_graded_at'
+  'admin_graded_at',
+  // BTVN Lớp Học nộp sau deadline (submit.js ghi)
+  'is_late'
 ];
 const SUMMARY_COLUMNS = [
   'id',

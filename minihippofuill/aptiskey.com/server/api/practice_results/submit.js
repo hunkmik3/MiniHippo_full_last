@@ -144,12 +144,10 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: `Không tìm thấy dữ liệu deadline cho buổi ${sessionNumber}` });
       }
 
-      const deadline = new Date(session.deadline);
-      if (!Number.isNaN(deadline.getTime()) && Date.now() > deadline.getTime()) {
-        return res.status(403).json({
-          error: `Buổi ${sessionNumber} đã quá deadline, không thể nộp bài`
-        });
-      }
+      // Quá deadline vẫn nhận bài, chỉ ghi nhận là nộp trễ (server tự tính, không tin trình duyệt).
+      const deadline = Date.parse(session.deadline);
+      mergedMetadata.deadline_at = Number.isFinite(deadline) ? new Date(deadline).toISOString() : null;
+      mergedMetadata.is_late = Number.isFinite(deadline) && Date.now() > deadline;
     }
 
     // Client gửi lại cùng 1 lượt nộp (thử lại sau lỗi mạng / bấm "Nộp lại") →
@@ -232,10 +230,10 @@ export default async function handler(req, res) {
 
     const isAptisTestSubmission = String(mergedMetadata?.submission_kind || '').toLowerCase() === 'aptis_test';
 
-    // Bài ôn thi Writing/Speaking: đánh dấu "đang gửi chấm AI" (Lớp Học và bài test Aptis
-    // do giáo viên chấm → hàm này không đánh dấu).
+    // Writing/Speaking ôn thi và Lớp Học buổi 4–7: đánh dấu "đang gửi AI" (bài test Aptis và
+    // các buổi khác do giáo viên chấm → hàm này không đánh dấu).
     const [record] = await insertInto('practice_results', [
-      withInitialGradingState('practice_results', {
+      await withInitialGradingState('practice_results', {
         user_id: authResult.user.id,
         practice_type: dbPracticeType,
         practice_mode: mode,

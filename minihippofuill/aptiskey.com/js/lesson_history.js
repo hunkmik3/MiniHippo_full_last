@@ -361,7 +361,7 @@
                                 <div id="history-detail-writing-auto"></div>
                             </div>
                             <div class="mt-3" id="history-detail-ai-wrap" style="display: none;">
-                                <h6 class="mb-2">AI chấm bài</h6>
+                                <h6 class="mb-2" id="history-detail-ai-title">AI chấm bài</h6>
                                 <div id="history-detail-ai"></div>
                             </div>
                             <div class="mt-3" id="history-detail-writing-feedback-wrap" style="display: none;">
@@ -396,6 +396,7 @@
             const score = resolveDisplayScore(item, metadata);
             const band = resolveDisplayBand(item, metadata);
             const isHomework = ['homework', 'aptis_test'].includes(String(metadata.submission_kind || '').toLowerCase());
+            const lateBadge = metadata.is_late === true ? ' <span class="badge bg-danger">Trễ deadline</span>' : '';
             const aiUsage = item.practice_type === 'writing' && !isHomework ? getAiUsageInfo(metadata) : null;
             const aiUsageText = aiUsage
                 ? (aiUsage.probability !== null ? `${aiUsage.label} (${aiUsage.probability}%)` : aiUsage.label)
@@ -407,7 +408,7 @@
                 <tr>
                     <td>${submittedAt}</td>
                     <td>${escapeHtml(practiceType)}</td>
-                    <td>${escapeHtml(item.set_title || item.set_id || '—')}</td>
+                    <td>${escapeHtml(item.set_title || item.set_id || '—')}${lateBadge}</td>
                     <td><strong>${escapeHtml(score)}</strong></td>
                     <td>${band && band !== '—' ? `<span class="badge bg-info">${escapeHtml(band)}</span>` : '—'}</td>
                     <td>${escapeHtml(duration)}</td>
@@ -613,9 +614,11 @@
         const score = resolveDisplayScore(result, metadata);
         const type = resolveDisplayType(result);
         const band = resolveDisplayBand(result, metadata);
-        // Lớp Học (BTVN) đã gỡ AI chấm bài → không hiện AI sửa lỗi / AI usage
-        // (kể cả bài nộp cũ đã có dữ liệu AI); chỉ hiện nhận xét của giáo viên.
+        // Lớp Học (BTVN) và bài test: giáo viên chấm → không hiện AI sửa lỗi / AI usage cũ.
         const isHomework = ['homework', 'aptis_test'].includes(String(metadata.submission_kind || '').toLowerCase());
+        // Riêng BTVN buổi 4–7 có AI nhận xét + sửa lỗi (không có điểm), chỉ với bài đã được gửi AI.
+        const hasClassAi = isHomework && Boolean(metadata.ai_grading) && !window.AiGrading?.isTeacherGraded(metadata);
+        const showAi = !isHomework || hasClassAi;
         const aiUsage = result.practice_type === 'writing' && !isHomework ? getAiUsageInfo(metadata) : null;
         const aiUsageText = aiUsage
             ? (aiUsage.probability !== null ? `${aiUsage.label} (${aiUsage.probability}%)` : aiUsage.label)
@@ -628,7 +631,8 @@
         const summaryEl = document.getElementById('history-detail-summary');
         if (summaryEl) {
             summaryEl.innerHTML = `
-                <div><strong>Ngày nộp:</strong> ${escapeHtml(formatDateTime(result.submitted_at))}</div>
+                <div><strong>Ngày nộp:</strong> ${escapeHtml(formatDateTime(result.submitted_at))}${metadata.is_late === true
+                    ? ` <span class="badge bg-danger">Trễ deadline</span>${metadata.deadline_at ? ` (hạn nộp ${escapeHtml(formatDateTime(metadata.deadline_at))})` : ''}` : ''}</div>
                 <div><strong>Bài:</strong> ${escapeHtml(result.set_title || result.set_id || '—')}</div>
                 <div><strong>Điểm:</strong> ${escapeHtml(score)}</div>
                 ${band && band !== '—' ? `<div><strong>Band:</strong> ${escapeHtml(band)}</div>` : ''}
@@ -686,7 +690,7 @@
                 const { auto_writing_feedback: _autoFeedback, ...metadataWithoutAi } = metadata;
                 writingFeedbackEl.innerHTML = renderWritingFeedbackDetail(
                     hasOldAutoFeedback ? metadata : metadataWithoutAi,
-                    { withAi: !isHomework }
+                    { withAi: showAi }
                 );
             }
         } else {
@@ -697,11 +701,13 @@
             if (writingFeedbackEl) writingFeedbackEl.innerHTML = '';
         }
 
-        // Chấm AI (Writing + Speaking ôn thi): chưa chấm thì tự gửi chấm, xong thì tự hiện.
+        // Chấm AI (Writing + Speaking ôn thi, BTVN buổi 4–7): chưa chấm thì tự gửi, xong thì tự hiện.
         const aiWrapEl = document.getElementById('history-detail-ai-wrap');
         const aiEl = document.getElementById('history-detail-ai');
         if (aiWrapEl && aiEl) {
-            const aiHtml = isHomework ? '' : renderAiSection(result, metadata);
+            const aiHtml = showAi ? renderAiSection(result, metadata) : '';
+            const aiTitleEl = document.getElementById('history-detail-ai-title');
+            if (aiTitleEl) aiTitleEl.textContent = hasClassAi ? 'AI nhận xét' : 'AI chấm bài';
             aiWrapEl.style.display = aiHtml ? 'block' : 'none';
             aiEl.innerHTML = aiHtml;
             window.AiGrading?.stop();

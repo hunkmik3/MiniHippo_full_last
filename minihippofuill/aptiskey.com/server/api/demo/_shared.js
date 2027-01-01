@@ -42,6 +42,8 @@ export async function cached(cacheKey, ttlMs, loader) {
 // sẽ đọc được cả dữ liệu nội bộ cùng bảng:
 //   practice_sets còn chứa homework_class (lớp học + lịch buổi), session_content
 //   (nội dung buổi học Lớp Học), key_reading/key_listening (module Lớp Học), vstep.
+// Ngoại lệ duy nhất: câu hỏi Writing/Speaking buổi 4–7 của Lớp Học (_utils/classSessions.js),
+// vì hệ thống chấm AI của đối tác lấy đề qua chính API này.
 // ===================================================================
 
 // Loại practice_sets là BÀI HỌC Aptis (khớp catalog "học theo bộ đề/câu hỏi").

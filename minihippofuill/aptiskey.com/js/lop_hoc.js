@@ -2,7 +2,7 @@
    Lớp Học - Student-facing page
    - Tách luồng theo course
    - Chỉ hiển thị đúng band học viên
-   - Khóa buổi sau deadline BTVN
+   - Quá deadline vẫn vào làm được, server ghi nhận là nộp trễ
    ═══════════════════════════════════════════════════════ */
 
 const LOP_HOC_CONFIG = {
@@ -188,14 +188,14 @@ function getSessionMeta(band, number) {
   const sessions = Array.isArray(cls?.data?.sessions) ? cls.data.sessions : [];
   const session = sessions.find((item) => Number(item?.number) === Number(number)) || null;
   const deadline = toDate(session?.deadline);
-  const isLocked = !!deadline && Date.now() > deadline.getTime();
+  const isOverdue = !!deadline && Date.now() > deadline.getTime();
 
   return {
     classId: cls?.id || '',
     classTitle: cls?.title || cls?.data?.name || '',
     deadline,
     deadlineIso: deadline ? deadline.toISOString() : '',
-    isLocked
+    isOverdue
   };
 }
 
@@ -407,18 +407,13 @@ async function renderKeyReadingModule() {
 function renderSessionCard(band, number) {
   const bandClass = band === 'B1' ? 'band-b1-card' : 'band-b2-card';
   const meta = getSessionMeta(band, number);
-  const lockedClass = meta.isLocked ? 'locked' : '';
-  const lockIcon = meta.isLocked ? '<div class="session-lock"><i class="bi bi-lock-fill"></i></div>' : '';
   const deadlineNote = meta.deadline
-    ? `<div class="session-desc" style="font-size:0.72rem;color:${meta.isLocked ? '#dc2626' : '#64748b'};">Deadline: ${formatDeadline(meta.deadline)}</div>`
+    ? `<div class="session-desc" style="font-size:0.72rem;color:${meta.isOverdue ? '#dc2626' : '#64748b'};">Deadline: ${formatDeadline(meta.deadline)}</div>
+      ${meta.isOverdue ? '<div class="session-desc" style="font-size:0.72rem;color:#dc2626;">Đã quá hạn, vẫn làm được (ghi nhận nộp trễ)</div>' : ''}`
     : '';
-  const onclick = meta.isLocked
-    ? `onclick="showLockedMessage(${number}, '${band}')"`
-    : `onclick="openSession('${band}', ${number})"`;
 
   return `
-    <div class="session-card ${bandClass} ${lockedClass}" ${onclick}>
-      ${lockIcon}
+    <div class="session-card ${bandClass}" onclick="openSession('${band}', ${number})">
       <div class="session-number">${number}</div>
       <div class="session-title">Buổi ${number}</div>
       <div class="session-desc">
@@ -520,15 +515,6 @@ function renderBandSessions(band) {
   grid.innerHTML = cards.join('');
 }
 
-function showLockedMessage(number, band) {
-  const meta = getSessionMeta(band, number);
-  if (meta.deadline) {
-    alert(`Buổi ${number} đã quá deadline (${formatDeadline(meta.deadline)}).`);
-    return;
-  }
-  alert(`Buổi ${number} hiện đang bị khóa.`);
-}
-
 // URL vào bài BTVN của buổi. Mọi buổi (kể cả buổi Speaking B1-6, B2-5) dùng buoi_hoc.html —
 // đúng trang admin "Xem trước" (tự phát audio, đếm giờ, tự ghi âm). Trước đây buổi Speaking
 // mở speaking_cauhoi_part.html (giao diện cũ) nên học viên thấy khác bản xem trước.
@@ -553,11 +539,6 @@ function buildKeyUrl(band, number, meta, keyInfo) {
 
 function openSession(band, number) {
   const meta = getSessionMeta(band, number);
-  if (meta.isLocked) {
-    showLockedMessage(number, band);
-    return;
-  }
-
   const btvnUrl = buildBtvnUrl(band, number, meta);
   const keyInfo = getSessionKeyInfo(band, number);
 
@@ -700,4 +681,3 @@ document.addEventListener('DOMContentLoaded', () => {
 window.selectBand = selectBand;
 window.selectKeyFromSidebar = selectKeyFromSidebar;
 window.openSession = openSession;
-window.showLockedMessage = showLockedMessage;

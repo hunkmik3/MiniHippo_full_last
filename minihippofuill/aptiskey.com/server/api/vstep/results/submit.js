@@ -133,7 +133,7 @@ export default async function handler(req, res) {
       metadata.assignment_submitted_overdue = Number.isFinite(dueAt) ? dueAt < Date.now() : false;
     }
 
-    const [record] = await insertInto('vstep_results', [withInitialGradingState('vstep_results', {
+    const [record] = await insertInto('vstep_results', [await withInitialGradingState('vstep_results', {
       student_id: student?.id || null,
       user_id: authResult.user.id,
       content_id: content.id,

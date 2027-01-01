@@ -253,3 +253,54 @@ export function normalizeGradingResult(result, job) {
     })
   };
 }
+
+// ---------- Bài Lớp Học: chỉ giữ nhận xét + sửa lỗi, không band, không điểm ----------
+
+// Đối tác hay viết band/điểm ngay trong lời nhận xét ("mức B1", "Điểm 3/5") → bỏ cả câu đó.
+// "4/5 câu trả lời đúng" là đếm câu, không phải điểm → giữ.
+const SCORE_PATTERNS = [
+  /(?<![\p{L}\p{N}'’"])(?:pre-)?(?:A[012]|B[12]|C[12])(?![\p{L}\p{N}])/u,
+  /(?<!\p{L})(?:band|CEFR|below_b1)(?!\p{L})/iu,
+  /\d+(?:[.,]\d+)?\s*\/\s*\d+(?!\s*(?:câu|ý|phần|email|bức|hình|part))/iu,
+  /(?<!\p{L})điểm\s*(?:số|chính|tổng|ước tính|tối đa|là|:|phần này)*\s*\d/iu,
+  /\d\s*điểm(?!\p{L})/iu,
+  /(?<!\p{L})(?:cho|được|đạt|mất|trừ|thang|chấm|lên|tăng|số|mức|nâng)\s+điểm(?!\s+(?:tốt|mạnh|yếu|nhấn|chung))(?!\p{L})/iu
+];
+
+export function withoutScoreTalk(value) {
+  return String(value || '').split(/(?<=[.!?;])\s+|\n+/)
+    .filter((sentence) => !SCORE_PATTERNS.some((pattern) => pattern.test(sentence)))
+    .join(' ').trim().replace(/;$/, '.');
+}
+
+const cleanList = (list) => (list || []).map(withoutScoreTalk).filter(Boolean);
+
+// answeredParts: các Part học viên có làm trong đề này. Đề của buổi học thường chỉ có vài Part
+// nên nhận xét kiểu "Part 1 để trống" là vô nghĩa → bỏ.
+export function withoutScores({ overview = {}, answers = {} }, answeredParts) {
+  const aboutMissingPart = (value) => [...String(value).matchAll(/(?:part|phần)\s*([1-4])/gi)]
+    .some((match) => !answeredParts.has(Number(match[1])));
+  const parts = (overview.parts || []).filter((part) => answeredParts.has(part.part)).map((part) => compact({
+    part: part.part,
+    summary: withoutScoreTalk(part.summary),
+    ...Object.fromEntries(APTIS_PART_NOTES.filter((key) => key !== 'scoreReason')
+      .map((key) => [key, withoutScoreTalk(part[key])])),
+    priorities: cleanList(part.priorities)
+  }));
+  return {
+    overview: compact({
+      priorities: cleanList(overview.priorities).filter((item) => !aboutMissingPart(item)),
+      parts
+    }),
+    answers: Object.fromEntries(Object.entries(answers).map(([key, grading]) => {
+      const { score: _score, criteria: _criteria, ...rest } = grading;
+      return [key, compact({
+        ...rest,
+        feedback: withoutScoreTalk(rest.feedback),
+        strengths: cleanList(rest.strengths),
+        improvements: cleanList(rest.improvements),
+        corrections: (rest.corrections || []).map((item) => compact({ ...item, explanation: withoutScoreTalk(item.explanation) }))
+      })];
+    }))
+  };
+}

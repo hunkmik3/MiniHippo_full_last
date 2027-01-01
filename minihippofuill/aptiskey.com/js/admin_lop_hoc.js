@@ -15,6 +15,7 @@ let lopHocState = {
     selectedClass: null,
     homeworkSessions: [],
     submissions: [],
+    missingSubmissions: [],  // học viên chưa nộp (theo bộ lọc lớp/buổi đang chọn)
     activeTab: 'tab-students',
     sessionContentRecords: [],
     selectedSessionContentRecord: null,
@@ -2283,6 +2284,54 @@ function classTitleById(classId) {
     return cls?.title || '';
 }
 
+// ── Tiến độ BTVN: Hoàn thành / Trễ deadline / Chưa làm ──
+const PROGRESS = {
+    done: { label: 'Hoàn thành', badge: 'bg-success' },
+    late: { label: 'Trễ deadline', badge: 'bg-warning text-dark' },
+    missing: { label: 'Chưa làm', badge: 'bg-danger' }
+};
+
+function progressBadge(kind) {
+    return `<span class="badge ${PROGRESS[kind].badge}">${PROGRESS[kind].label}</span>`;
+}
+
+// Tính theo lần nộp ĐẦU TIÊN của buổi (nộp đúng hạn rồi làm lại sau hạn vẫn là Hoàn thành).
+// Server đóng dấu is_late lúc nộp; giáo viên gia hạn deadline sau đó thì xét lại theo hạn mới.
+function submissionProgress(sub) {
+    const first = sub?._firstRow || sub;
+    if (first?.metadata?.is_late !== true) return 'done';
+    const cls = lopHocState.classes.find((c) => c.id === submissionClassId(first));
+    const session = (cls?.data?.sessions || []).find((s) => Number(s?.number) === submissionSession(first));
+    const deadline = Date.parse(session?.deadline || '');
+    return Number.isFinite(deadline) && getSubmissionSortTime(first) <= deadline ? 'done' : 'late';
+}
+
+// Học viên của lớp chưa nộp BTVN ở các buổi đã diễn ra, theo bộ lọc lớp/buổi.
+function findMissingSubmissions(submittedKeys, classId, sessionNumber) {
+    const now = Date.now();
+    const missing = [];
+    lopHocState.classes.filter((cls) => !classId || cls.id === classId).forEach((cls) => {
+        const limit = SESSION_LIMITS[String(cls.data?.band || '').toUpperCase()] || Infinity;
+        const sessions = (cls.data?.sessions || []).filter((session) => {
+            const number = Number(session?.number);
+            if (!number || number > limit || (sessionNumber != null && number !== sessionNumber)) return false;
+            const start = Date.parse(`${String(session.date || '').slice(0, 10)}T00:00:00+07:00`);
+            return (Number.isFinite(start) ? start : Date.parse(session.deadline || '')) <= now;
+        });
+        if (!sessions.length) return;
+        const students = getExpectedStudentsForClass(cls.id);
+        sessions.forEach((session) => students.forEach((user) => {
+            const number = Number(session.number);
+            if (submittedKeys.has(submissionGroupKey(user.id, cls.id, number))) return;
+            missing.push({ user_id: user.id, metadata: { class_id: cls.id, session_number: number } });
+        }));
+    });
+    const name = new Map(lopHocState.students.map((user) => [user.id, user.full_name || '']));
+    return missing.sort((a, b) => classTitleById(a.metadata.class_id).localeCompare(classTitleById(b.metadata.class_id), 'vi', { numeric: true })
+        || a.metadata.session_number - b.metadata.session_number
+        || name.get(a.user_id).localeCompare(name.get(b.user_id), 'vi'));
+}
+
 // Supabase trả tối đa 1000 dòng/lần → tải lần lượt từng trang tới khi hết.
 // Chỉ lấy bản rút gọn (fields=summary) cho bảng; mở chi tiết thì dùng fetchFullResults.
 const RESULTS_PAGE_SIZE = 1000;
@@ -2331,7 +2380,7 @@ async function loadSubmissions() {
     if (tbody) {
         if (table) table.style.display = 'table';
         if (empty) empty.style.display = 'none';
-        tbody.innerHTML = `<tr><td colspan="14" class="text-center text-muted py-3">
+        tbody.innerHTML = `<tr><td colspan="15" class="text-center text-muted py-3">
             <i class="spinner-border spinner-border-sm me-2"></i>Đang tải danh sách nộp bài...</td></tr>`;
     }
 
@@ -2339,6 +2388,7 @@ async function loadSubmissions() {
     if (!Array.isArray(lopHocState.students) || !lopHocState.students.length) {
         try { await loadStudents(); } catch (_) { /* ignore */ }
     }
+    if (!lopHocState.classes.length) await loadClasses();
 
     try {
         // Lấy bài BTVN qua marker submission_kind=homework, tải hết theo từng trang.
@@ -2394,17 +2444,20 @@ async function loadSubmissions() {
                     speaking: speakingRow,
                     homework: homeworkRow
                 },
-                _latestRow: latestRow
+                _latestRow: latestRow,
+                _firstRow: rows[rows.length - 1]
             });
         });
 
         merged.sort((a, b) => getSubmissionSortTime(b?._latestRow || b) - getSubmissionSortTime(a?._latestRow || a));
         lopHocState.submissions = merged;
+        lopHocState.missingSubmissions = findMissingSubmissions(new Set(byGroup.keys()), classId, sessionNumInt);
         renderSubmissions();
     } catch (err) {
         if (loadSeq !== submissionsLoadSeq) return;
         console.error('Load submissions error:', err);
         lopHocState.submissions = [];
+        lopHocState.missingSubmissions = [];
         lopHocState.submissionKeyByGroup = {};
         renderSubmissions();
         // Báo lỗi rõ thay vì "chưa có học viên nào nộp bài" (dễ hiểu nhầm là không ai nộp).
@@ -2470,6 +2523,10 @@ function getExpectedStudentsForClass(classId) {
 
 function renderSubmissions() {
     const submissions = lopHocState.submissions || [];
+    const missing = lopHocState.missingSubmissions || [];
+    // Xem tất cả lớp thì có hàng nghìn dòng "Chưa làm" → trên bảng chỉ liệt kê khi đã chọn lớp
+    // (file export luôn có đủ).
+    const showMissing = Boolean(document.getElementById('sub-class-select')?.value);
     const tbody = document.getElementById('submission-table-body');
     const table = document.getElementById('submission-table');
     const empty = document.getElementById('sub-empty');
@@ -2478,7 +2535,7 @@ function renderSubmissions() {
 
     if (exportBtn) exportBtn.disabled = false;
 
-    if (!submissions.length) {
+    if (!submissions.length && !(showMissing && missing.length)) {
         tbody.innerHTML = '';
         if (table) table.style.display = 'none';
         if (empty) {
@@ -2494,8 +2551,9 @@ function renderSubmissions() {
     if (summary) summary.style.display = 'block';
 
     // Match submissions with student data
-    tbody.innerHTML = submissions.map((sub, i) => {
-        const user = lopHocState.students.find(u => u.id === sub.user_id) || {};
+    const userById = new Map(lopHocState.students.map((u) => [u.id, u]));
+    const submittedHtml = submissions.map((sub, i) => {
+        const user = userById.get(sub.user_id) || {};
         const keyInfo = keyCellForSubmission(sub);
         const canViewDetail = hasSubmissionDetailRecord(sub) || !!(sub?._detailRows?.writing || sub?._detailRows?.speaking) || !!keyInfo.score;
         const session = submissionSession(sub);
@@ -2514,6 +2572,7 @@ function renderSubmissions() {
                 <td>${esc(clsTitle || '--')}</td>
                 <td>${renderSubmissionTypeBadges(sub)}</td>
                 <td>${session != null ? 'Buổi ' + session : '--'}</td>
+                <td>${progressBadge(submissionProgress(sub))}</td>
                 <td>${keyInfo.html}</td>
                 <td>
                     <button class="btn btn-sm btn-outline-primary" ${canViewDetail ? '' : 'disabled'}
@@ -2524,8 +2583,38 @@ function renderSubmissions() {
             </tr>
         `;
     }).join('');
+    const missingHtml = !showMissing ? '' : missing.map((sub, i) => {
+        const user = userById.get(sub.user_id) || {};
+        return `
+            <tr>
+                <td>${submissions.length + i + 1}</td>
+                <td><span class="text-muted">Chưa nộp</span></td>
+                <td>${esc(user.account_code || '')}</td>
+                <td>${esc(user.email || '')}</td>
+                <td>${esc(user.full_name || '')}</td>
+                <td>${esc(user.phone_number || '')}</td>
+                <td>${formatDate(user.started_on)}</td>
+                <td>${formatDate(user.expires_at)}</td>
+                <td>${bandBadge(user.band)}</td>
+                <td>${esc(classTitleById(sub.metadata.class_id) || '--')}</td>
+                <td><span class="text-muted">--</span></td>
+                <td>Buổi ${sub.metadata.session_number}</td>
+                <td>${progressBadge('missing')}</td>
+                <td>${keyCellForSubmission(sub).html}</td>
+                <td></td>
+            </tr>
+        `;
+    }).join('');
+    tbody.innerHTML = submittedHtml + missingHtml;
 
-    // Update summary: tổng dòng đang hiển thị + số có Key.
+    // Update summary: số dòng theo tiến độ + số có Key.
+    const lateCount = submissions.filter((sub) => submissionProgress(sub) === 'late').length;
+    const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    setText('sub-progress-done', submissions.length - lateCount);
+    setText('sub-progress-late', lateCount);
+    setText('sub-progress-missing', missing.length);
+    const hint = document.getElementById('sub-missing-hint');
+    if (hint) hint.style.display = !showMissing && missing.length ? 'block' : 'none';
     const withKey = submissions.filter(s => keyCellForSubmission(s).score).length;
     const totalEl = document.getElementById('sub-total');
     const submittedEl = document.getElementById('sub-submitted');
@@ -2845,7 +2934,8 @@ function buildSubmissionMetaChips(submission, user) {
         { label: 'Nộp lúc', value: formatDatetime(latest?.submitted_at || submission?.submitted_at) },
         { label: 'Buổi', value: `Buổi ${md?.session_number || '--'}` },
         { label: 'Band', value: md?.band || user?.band || '--' },
-        { label: 'Lớp', value: md?.class_title || '--' }
+        { label: 'Lớp', value: md?.class_title || '--' },
+        ...(submission?._firstRow ? [{ label: 'Tiến độ', value: PROGRESS[submissionProgress(submission)].label }] : [])
     ];
 
     return chips.map((chip) => `
@@ -2856,9 +2946,20 @@ function buildSubmissionMetaChips(submission, user) {
     `).join('');
 }
 
+// BTVN buổi 4–7: js/ai_grading.js điền nhận xét của AI vào các chỗ trống này.
+function classAiSlots(metadata, skill) {
+    const ai = window.AiGrading;
+    if (!ai || ai.isTeacherGraded(metadata)) return { overview: '', answer: () => '' };
+    return {
+        overview: ai.overviewSlot(skill),
+        answer: (key) => (key ? ai.answerSlot(skill, key) : '')
+    };
+}
+
 function buildWritingDetailHtml(writingRow) {
     if (!writingRow) return '';
     const md = writingRow.metadata || {};
+    const ai = classAiSlots(md, 'writing');
     const answers = flattenWritingAnswersFromMetadata(md);
     const autoFeedback = md?.auto_writing_feedback && typeof md.auto_writing_feedback === 'object'
         ? md.auto_writing_feedback
@@ -2908,12 +3009,14 @@ function buildWritingDetailHtml(writingRow) {
                 <div class="text-muted mt-2" style="font-size:0.78rem;">Số từ: ${Number(item.wordCount) || 0}</div>
                 ${correctedText ? `<div class="corrected"><strong>AI sửa:</strong><br>${esc(correctedText)}</div>` : ''}
                 ${feedbackText ? `<div class="corrected"><strong>Gợi ý:</strong><br>${esc(feedbackText)}</div>` : ''}
+                ${String(item.answer || '').trim() ? ai.answer(item.key) : ''}
             </div>
         `;
     }).join('');
 
     return `
         <div class="submission-detail-section-title"><i class="bi bi-pencil-square"></i>Writing</div>
+        ${ai.overview}
         ${overallHtml}
         ${answerHtml}
     `;
@@ -2938,6 +3041,7 @@ function buildSpeakingDetailHtml(speakingRow) {
     if (!speakingRow) return '';
     const md = speakingRow.metadata || {};
     const answers = Array.isArray(md?.speaking_answers) ? md.speaking_answers : [];
+    const ai = classAiSlots(md, 'speaking');
 
     if (!answers.length) {
         return `
@@ -2965,12 +3069,14 @@ function buildSpeakingDetailHtml(speakingRow) {
                     </div>
                 ` : '<div class="text-muted mt-2" style="font-size:0.78rem;">Không có file ghi âm.</div>'}
                 ${durationSeconds > 0 ? `<div class="text-muted mt-2" style="font-size:0.78rem;">Thời lượng: ${durationSeconds}s</div>` : ''}
+                ${recordingUrl ? ai.answer(item?.key) : ''}
             </div>
         `;
     }).join('');
 
     return `
         <div class="submission-detail-section-title"><i class="bi bi-mic"></i>Speaking</div>
+        ${ai.overview}
         ${answerHtml}
     `;
 }
@@ -3053,9 +3159,9 @@ async function openSubmissionDetailByIndex(idx) {
     const btvnParts = [];
     if (writingRow) {
         btvnParts.push(`<button type="button" class="btn btn-sm btn-outline-primary mb-2" onclick="exportBtvnWritingOne(${idx}, this)"><i class="bi bi-file-earmark-word me-1"></i>Tải file Word (Writing)</button>`);
-        btvnParts.push(buildWritingDetailHtml(writingRow));
+        btvnParts.push(`<div data-ai-root="writing">${buildWritingDetailHtml(writingRow)}</div>`);
     }
-    if (speakingRow) btvnParts.push(buildSpeakingDetailHtml(speakingRow));
+    if (speakingRow) btvnParts.push(`<div data-ai-root="speaking">${buildSpeakingDetailHtml(speakingRow)}</div>`);
     if (!writingRow && !speakingRow && homeworkRow) btvnParts.push(buildHomeworkResultDetailHtml(homeworkRow));
     if (!btvnParts.length) btvnParts.push('<div class="text-muted">Bài BTVN này chưa có dữ liệu chi tiết Writing/Speaking.</div>');
     sections.push(`<h5 class="mb-2"><i class="bi bi-journal-text me-1"></i>Bài tập về nhà (BTVN)</h5>${btvnParts.join('')}`);
@@ -3076,22 +3182,32 @@ async function openSubmissionDetailByIndex(idx) {
     }
 
     contentEl.innerHTML = sections.join('<hr class="my-3">');
+    // Bài nộp trước khi có AI thì hiện nút "AI nhận xét" để giáo viên tự bấm.
+    window.AiGrading?.stop();
+    Object.entries({ writing: writingRow, speaking: speakingRow }).forEach(([skill, row]) => {
+        if (!row || row._summary) return;
+        window.AiGrading?.mount(contentEl.querySelector(`[data-ai-root="${skill}"]`), {
+            api: 'practice', result: row, auto: false, keepOthers: true
+        });
+    });
 }
 
 function exportSubmissionsCSV() {
-    const submissions = lopHocState.submissions || [];
+    // Có cả học viên chưa nộp (Tiến độ = Chưa làm) của các buổi đã diễn ra.
+    const submissions = [...(lopHocState.submissions || []), ...(lopHocState.missingSubmissions || [])];
     if (!submissions.length) {
         alert('Chưa có bài nộp nào để export (kiểm tra bộ lọc).');
         return;
     }
 
-    const header = 'Ngày nộp,Mã HV,Email,Họ tên,SĐT,Ngày khai giảng,Ngày kết thúc,Band,Lớp,BTVN buổi,Loại Key,Điểm Key';
+    const header = 'Ngày nộp,Mã HV,Email,Họ tên,SĐT,Ngày khai giảng,Ngày kết thúc,Band,Lớp,BTVN buổi,Loại Key,Điểm Key,Tiến độ';
+    const userById = new Map(lopHocState.students.map((u) => [u.id, u]));
     const rows = submissions.map(sub => {
-        const user = lopHocState.students.find(u => u.id === sub.user_id) || {};
+        const user = userById.get(sub.user_id) || {};
         const key = keyCellForSubmission(sub); // BTVN + Key ghép chung 1 dòng
         const session = submissionSession(sub);
         return [
-            formatDatetime(sub.submitted_at),
+            sub.submitted_at ? formatDatetime(sub.submitted_at) : '',
             user.account_code || '',
             user.email || '',
             user.full_name || '',
@@ -3102,7 +3218,8 @@ function exportSubmissionsCSV() {
             classTitleById(submissionClassId(sub)) || '',
             session != null ? `Buổi ${session}` : '',
             key.kindLabel || '',
-            key.score || ''
+            key.score || '',
+            PROGRESS[sub.submitted_at ? submissionProgress(sub) : 'missing'].label
         ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
     });
 

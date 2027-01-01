@@ -12,7 +12,8 @@ const {
   aptisSpeakingCode, buildJobs, detectAudioType, getGrading, nextVietnamDay, shouldStart,
   startGradingInBackground, withInitialGradingState
 } = await import('./aiGradingJobs.js');
-const { buildDiffText, normalizeGradingResult } = await import('./partnerGrading.js');
+const { buildDiffText, normalizeGradingResult, withoutScoreTalk } = await import('./partnerGrading.js');
+const { clearClassItemsCache, parseClassItemId } = await import('./classSessions.js');
 
 const STUDENT = { id: 'student-1', role: 'user' };
 const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
@@ -32,6 +33,7 @@ function matches(row, params) {
     if (['select', 'limit', 'order'].includes(column)) return true;
     const value = jsonPath(row, column);
     if (condition === 'is.null') return value === undefined || value === null;
+    if (condition.startsWith('in.(')) return condition.slice(4, -1).split(',').includes(String(value));
     return String(value) === condition.slice(condition.indexOf('.') + 1);
   });
 }
@@ -118,19 +120,19 @@ test('mã câu Speaking Aptis', () => {
   assert.equal(aptisSpeakingCode('page1_q1'), '');
 });
 
-test('bài Lớp Học và bài test không có gì để gửi chấm', () => {
+test('bài test và bài Lớp Học ngoài buổi 4–7 không có gì để gửi chấm', async () => {
   for (const kind of ['homework', 'aptis_test']) {
     const row = writingRow();
     row.metadata.submission_kind = kind;
-    assert.deepEqual(buildJobs('practice_results', row), []);
-    assert.equal(withInitialGradingState('practice_results', row).metadata.ai_grading, undefined);
+    assert.deepEqual(await buildJobs('practice_results', row), []);
+    assert.equal((await withInitialGradingState('practice_results', row)).metadata.ai_grading, undefined);
   }
 });
 
 test('lúc nộp: bỏ dữ liệu chấm tự chế, gửi nền rồi lưu mã bài chấm', async () => {
   const input = writingRow();
   input.metadata.ai_writing = { question2: { feedback: 'tự khen' } };
-  const row = withInitialGradingState('practice_results', input);
+  const row = await withInitialGradingState('practice_results', input);
   assert.equal(row.metadata.ai_writing, undefined);
   assert.equal(row.metadata.ai_grading.writing.status, 'sending');
   db.practice_results.push(structuredClone(row));
@@ -282,10 +284,10 @@ test('bài cũ đã được AI trước đây chấm đủ: giữ nguyên, bấ
   assert.equal((await ensure('r1', { action: 'start' })).states.writing.status, 'queued');
 });
 
-test('câu dài quá giới hạn đề: gửi phần đầu và ghi chú', () => {
+test('câu dài quá giới hạn đề: gửi phần đầu và ghi chú', async () => {
   const row = writingRow();
   row.metadata.user_answers.part2[0].answer = Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ');
-  const [job] = buildJobs('practice_results', row);
+  const [job] = await buildJobs('practice_results', row);
   assert.equal(job.texts.question2.split(' ').length, 45);
   assert.match(job.note, /question2 \(45 từ đầu\)/);
 });
@@ -329,4 +331,131 @@ test('nhận dạng audio và giờ mở lại hạn mức', () => {
   assert.equal(detectAudioType(new Uint8Array([60, 104, 116, 109, 108])), '');
   assert.equal(new Date(nextVietnamDay(Date.parse('2026-12-26T16:59:00Z'))).toISOString(), '2026-12-26T17:05:00.000Z');
   assert.equal(new Date(nextVietnamDay(Date.parse('2026-12-26T17:01:00Z'))).toISOString(), '2026-12-27T17:05:00.000Z');
+});
+
+// ---------- Lớp Học buổi 4–7 ----------
+
+function sessionContent(key, pages, updatedAt = '2026-12-01T00:00:00Z') {
+  return { id: `${key}-${updatedAt}`, updated_at: updatedAt, data: { __practice_type: 'session_content', session_key: key, session_config: { pages } } };
+}
+
+const EMAILS = (topic) => ({
+  type: 'writing-email',
+  data: { topic, topicInstruction: `About ${topic}`, emails: [{ key: 'q4_1', label: `Ngắn ${topic}`, maxWords: 75 }, { key: 'q4_2', label: `Dài ${topic}`, maxWords: 225 }] }
+});
+
+function classRow(overrides = {}, metadata = {}) {
+  return {
+    id: 'c1', user_id: STUDENT.id, practice_type: 'writing', set_id: 'lop-1',
+    ...overrides,
+    metadata: { submission_kind: 'homework', band: 'B2', session_number: 4, ...metadata }
+  };
+}
+
+const B2_ANSWERS = {
+  part1: [{ key: 'writing-short-0__q1', prompt: 'Where?', answer: 'Hue' }],
+  part4: [
+    { key: 'writing-email-1__q4_1', prompt: 'Ngắn Art', answer: 'Hi Art' },
+    { key: 'writing-email-1__q4_2', prompt: 'Dài Art', answer: '' },
+    { key: 'writing-email-2__q4_1', prompt: 'Ngắn English', answer: 'Hi English' },
+    { key: 'writing-email-2__q4_2', prompt: 'Dài English', answer: 'Dear English' }
+  ]
+};
+
+function seedB24() {
+  clearClassItemsCache();
+  db.practice_sets = [
+    sessionContent('B2-4', [{ type: 'writing-short', data: { questions: [{ key: 'q1', prompt: 'Bản cũ' }] } }], '2026-05-01T00:00:00Z'),
+    sessionContent('B2-4', [{ type: 'writing-short', data: { questions: [{ key: 'q1', prompt: 'Where?' }] } }, EMAILS('Art'), EMAILS('English')])
+  ];
+}
+
+test('Lớp Học: 2 chủ đề email → 2 bài chấm, lưu chung nhận xét và không còn band/điểm', async () => {
+  seedB24();
+  const row = await withInitialGradingState('practice_results', classRow({}, { user_answers: B2_ANSWERS }));
+  assert.deepEqual(Object.keys(row.metadata.ai_grading), ['writing', 'writing_2']);
+  db.practice_results.push(structuredClone(row));
+  let work;
+  startGradingInBackground({ waitUntil: (promise) => { work = promise; } }, 'practice_results', row);
+  await work;
+  const sent = Object.fromEntries(partner.sent.map((item) => [item.externalId, item]));
+  assert.deepEqual(sent['mh-p-c1-writing-1'].answers, { question1_1: 'Hue', question4_1: 'Hi Art' });
+  assert.deepEqual(sent['mh-p-c1-writing_2-1'].answers, { question4_1: 'Hi English', question4_2: 'Dear English' });
+  assert.deepEqual(parseClassItemId(sent['mh-p-c1-writing_2-1'].itemId), { band: 'B2', sessionNumber: 4, skill: 'writing', index: 2 });
+
+  const states = db.practice_results[0].metadata.ai_grading;
+  const result = (text) => ({
+    status: 'completed',
+    result: {
+      overview: { estimatedScore: 20, estimatedCefr: 'B1', summary: 'Tổng thể mức B1.', priorities: ['Ôn thì quá khứ.', 'Hoàn thành Part 3.'], skills: [{ criterion: 'grammar', score: 5, comment: 'x' }] },
+      parts: [
+        { part: 2, score: 0, maxScore: 5, summary: 'Để trống.' },
+        { part: 4, score: 3, maxScore: 6, summary: 'Email rõ ý; mức B1.', scoreReason: 'Điểm 3 vì sai.', language: 'Câu còn ngắn.',
+          corrections: [{ taskId: 'question4_1', quote: 'Hi', suggestion: 'Dear', explanation: 'Trang trọng hơn. Để đạt B2.', kind: 'error' }],
+          tasks: [{ taskId: 'question4_1', score: 5, feedback: `${text}. Đạt 3/6.`, strengths: ['Dùng được cấu trúc B2.', 'Mở bài tốt.'] }] }
+      ]
+    }
+  });
+  partner.results[states.writing.id] = result('Nhận xét Art');
+  partner.results[states.writing_2.id] = result('Nhận xét English');
+  const { states: done, answers } = await ensure('c1');
+  assert.equal(done.writing.status, 'completed');
+  assert.deepEqual(answers.writing['writing-email-1__q4_1'], {
+    source: 'partner', feedback: 'Nhận xét Art.', strengths: ['Mở bài tốt.'], diffText: '{-Hi-}{+Dear+} Art',
+    corrections: [{ original: 'Hi', corrected: 'Dear', explanation: 'Trang trọng hơn.', kind: 'error' }]
+  });
+  assert.equal(answers.writing['writing-email-2__q4_1'].feedback, 'Nhận xét English.');
+  assert.deepEqual(done.writing_2.overview, { priorities: ['Ôn thì quá khứ.'], parts: [{ part: 4, summary: 'Email rõ ý.', language: 'Câu còn ngắn.' }] });
+  assert.doesNotMatch(JSON.stringify(db.practice_results[0].metadata.ai_grading), /B1|score|level/i);
+});
+
+test('Lớp Học: Speaking ghép đúng tranh + câu hỏi, mỗi Part một bài chấm', async () => {
+  clearClassItemsCache();
+  const url = (name) => `https://r2.test/audio/speaking_submissions/${name}.webm`;
+  db.practice_sets = [sessionContent('B1-7', [
+    { type: 'speaking-intro', partLabel: 'Part 1 - Speaking', data: { introText: 'Listen.', images: ['images/speaking/placeholder.jpg', 'https://x.test/a.jpg'] } },
+    { type: 'speaking-audio-q', partLabel: 'Part 2 - Speaking', data: { key: 'sp_1', prompt: 'Q1' } },
+    { type: 'speaking-intro', partLabel: 'Part 3 - Speaking', data: { introText: 'Listen.', images: ['https://x.test/b.jpg'] } },
+    { type: 'speaking-audio-q', partLabel: 'Part 3 - Speaking', data: { key: 'sp_1', prompt: 'Q2 mới' } }
+  ])];
+  const jobs = await buildJobs('practice_results', classRow({ practice_type: 'speaking' }, {
+    band: 'B1', session_number: '7', speaking_answers: [
+      { key: 'sp-0', prompt: 'Listen.', recording_url: url('a') },
+      { key: 'speaking-audio-q-1__sp_1', prompt: 'Q1', recording_url: url('b') },
+      { key: 'sp-2', prompt: 'Listen.', recording_url: url('c') },
+      { key: 'speaking-audio-q-3__sp_1', prompt: 'Q2 cũ', recording_url: url('d') }
+    ]
+  }));
+  assert.deepEqual(jobs.map((job) => [job.slot, job.part, job.keyByCode]), [
+    ['speaking', 2, { 'pages.0.picture': 'sp-0', 'pages.0.0': 'speaking-audio-q-1__sp_1' }],
+    ['speaking_2', 3, { 'pages.0.picture': 'sp-2' }]   // câu hỏi đã bị giáo viên sửa → không chấm
+  ]);
+});
+
+test('Lớp Học: bài cũ chỉ giáo viên bấm mới gửi, buổi khác không dùng AI', async () => {
+  seedB24();
+  db.practice_results.push(classRow({}, { user_answers: B2_ANSWERS }), classRow({ id: 'c2' }, { user_answers: B2_ANSWERS, session_number: 10 }));
+  assert.deepEqual(await ensure('c1'), { states: {}, answers: {} });
+  assert.deepEqual(await ensure('c1', { action: 'start' }), { states: {}, answers: {} });
+  assert.equal(partner.sent.length, 0);
+  const admin = { id: 'gv', role: 'admin' };
+  assert.equal((await ensure('c1', { user: admin, action: 'start' })).states.writing_2.status, 'queued');
+  await assert.rejects(ensure('c2', { user: admin, action: 'start' }), { status: 403 });
+});
+
+test('Lớp Học: không đọc được đề của buổi thì bài vẫn lưu, chỉ không gửi AI', async () => {
+  clearClassItemsCache();
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('mất mạng'); };
+  try {
+    const row = await withInitialGradingState('practice_results', classRow({}, { user_answers: B2_ANSWERS }));
+    assert.equal(row.metadata.ai_grading, undefined);
+    assert.equal(row.metadata.user_answers, B2_ANSWERS);
+  } finally { globalThis.fetch = original; }
+});
+
+test('lọc câu nhắc band/điểm nhưng giữ nhận xét bình thường', () => {
+  assert.equal(withoutScoreTalk('Bài đúng hướng. Mức B1, cần sửa lỗi. Điểm 3/5. Thiếu mạo từ.'), 'Bài đúng hướng. Thiếu mạo từ.');
+  assert.equal(withoutScoreTalk('4/5 câu trả lời đúng. Quan điểm rõ, điểm mạnh là từ vựng. Ở thời điểm này nên ôn thì.'), '4/5 câu trả lời đúng. Quan điểm rõ, điểm mạnh là từ vựng. Ở thời điểm này nên ôn thì.');
+  assert.equal(withoutScoreTalk('Chưa đạt điểm tối đa. Band còn thấp. Được 2 điểm. Điểm chính là 2/6.'), '');
 });

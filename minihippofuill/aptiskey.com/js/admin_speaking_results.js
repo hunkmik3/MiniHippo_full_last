@@ -184,7 +184,7 @@
             return '<div class="text-muted small">Không có dữ liệu câu trả lời Speaking.</div>';
         }
 
-        // Chấm AI chỉ dành cho bài ôn thi (bài Lớp Học / bài test do giáo viên chấm).
+        // AI dành cho bài ôn thi và BTVN buổi 4–7 (bài khác do giáo viên chấm).
         const withAi = Boolean(window.AiGrading) && !window.AiGrading.isTeacherGraded(metadata);
         const hasRecording = answers.some((item) => String(item?.recording_url || '').trim());
         return (withAi && hasRecording ? window.AiGrading.overviewSlot('speaking') : '') + answers.map((item, index) => {

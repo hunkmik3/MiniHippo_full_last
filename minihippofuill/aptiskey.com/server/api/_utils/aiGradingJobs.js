@@ -9,17 +9,19 @@
 // Trạng thái: metadata.ai_grading[writing|speaking] =
 //   { status, id, attempt, tries, started_at, finished_at, retry_after, code, note, overview }
 // Nhận xét từng câu: metadata.ai_writing[khoá câu] / metadata.ai_speaking[khoá câu].
-// Bài Lớp Học và bài test Aptis do giáo viên chấm → không gửi AI.
+// Bài test Aptis do giáo viên chấm → không gửi AI.
+// Lớp Học: chỉ buổi 4–7 (classSessions.js), AI nhận xét + sửa lỗi, KHÔNG lưu band/điểm. Một bài
+// nộp có thể gồm nhiều đề → thêm khoá trạng thái 'writing_2', 'speaking_2' (gọi là slot).
 // ===================================================================
 import { selectFrom, updateTable } from './supabase.js';
+import { isAiSession, loadClassItems } from './classSessions.js';
 import {
   PartnerGradingError, createGrading, fetchGrading, isPartnerGradingConfigured,
-  normalizeGradingResult, uploadRecording
+  normalizeGradingResult, uploadRecording, withoutScores
 } from './partnerGrading.js';
 
 const PENDING = new Set(['queued', 'processing']);
 const FINISHED = new Set(['completed', 'needs_review']);
-const TEACHER_GRADED_KINDS = new Set(['homework', 'aptis_test']);
 
 const SENDING_STALE_MS = 90 * 1000;              // gửi dở mà chết giữa chừng → cho gửi lại
 const ERROR_RETRY_MS = 60 * 1000;
@@ -44,6 +46,15 @@ function isObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+// 'writing_2' → 'writing'
+function skillOf(slot) {
+  return String(slot).split('_')[0];
+}
+
+function submissionKind(metadata) {
+  return String(metadata?.submission_kind || '').toLowerCase();
+}
+
 // ---------- Bài nộp → bài gửi chấm ----------
 
 function limitWords(answer, limit) {
@@ -53,25 +64,25 @@ function limitWords(answer, limit) {
   return answer.slice(0, last.index + last[0].length);
 }
 
-function writingJob(exam, itemId, entries) {
+function writingJob(exam, itemId, entries, extra = {}) {
   const texts = {};
   const keyByCode = {};
   const shortened = [];
-  for (const { code, key, answer } of entries) {
+  for (const { code, key, answer, label } of entries) {
     const full = String(answer || '').trim();
     if (!full) continue;
     const limit = exam === 'aptis' ? (APTIS_WORD_LIMITS.find(([pattern]) => pattern.test(code)) || [])[1] : 0;
     texts[code] = limitWords(full, limit);
     keyByCode[code] = key;
-    if (texts[code] !== full) shortened.push(`${key} (${limit} từ đầu)`);
+    if (texts[code] !== full) shortened.push(`${label || key} (${limit} từ đầu)`);
   }
   return {
-    exam, skill: 'writing', itemId, texts, keyByCode,
+    exam, skill: 'writing', slot: 'writing', itemId, texts, keyByCode, ...extra,
     note: shortened.length ? `Bài dài hơn giới hạn của đề nên AI chỉ chấm: ${shortened.join(', ')}.` : ''
   };
 }
 
-function speakingJob(exam, itemId, entries) {
+function speakingJob(exam, itemId, entries, extra = {}) {
   const recordings = {};
   const keyByCode = {};
   for (const { code, key, url } of entries) {
@@ -79,7 +90,7 @@ function speakingJob(exam, itemId, entries) {
     recordings[code] = String(url).trim();
     keyByCode[code] = key;
   }
-  return { exam, skill: 'speaking', itemId, recordings, keyByCode, note: '' };
+  return { exam, skill: 'speaking', slot: 'speaking', itemId, recordings, keyByCode, ...extra, note: '' };
 }
 
 // part2_page1_intro → pages.0.picture · part2_page1_q1 → pages.0.0 · part4_page1_final → pages.0
@@ -94,7 +105,7 @@ export function aptisSpeakingCode(key) {
 
 function buildPracticeJobs(row) {
   const metadata = isObject(row.metadata) ? row.metadata : {};
-  if (TEACHER_GRADED_KINDS.has(String(metadata.submission_kind || '').toLowerCase())) return [];
+  if (['homework', 'aptis_test'].includes(submissionKind(metadata))) return [];
   if (row.practice_type === 'writing' && isObject(metadata.user_answers)) {
     const items = Object.values(metadata.user_answers).flat().filter(isObject);
     return [writingJob('aptis', row.set_id, items.map((item) => (
@@ -124,14 +135,52 @@ function buildVstepJobs(row) {
   ];
 }
 
-export function buildJobs(table, row) {
-  const jobs = table === 'vstep_results' ? buildVstepJobs(row) : buildPracticeJobs(row);
+// Lớp Học: ghép câu trả lời với đề của buổi theo khoá câu. Giáo viên đã sửa câu hỏi sau khi
+// học viên nộp thì bỏ câu đó (không để AI chấm câu trả lời cũ theo câu hỏi mới).
+function buildClassJobs(row, items) {
+  const metadata = row.metadata;
+  const answered = row.practice_type === 'speaking' ? metadata.speaking_answers
+    : Object.values(isObject(metadata.user_answers) ? metadata.user_answers : {}).flat();
+  const byKey = new Map((Array.isArray(answered) ? answered : []).filter(isObject).map((item) => [String(item.key || ''), item]));
+  return items.filter((item) => item.skill === row.practice_type).map((item) => {
+    const entries = item.questions.map(({ code, key, prompt, label }) => {
+      const answer = byKey.get(key);
+      if (!answer || String(answer.prompt || '').trim() !== prompt.trim()) return null;
+      return { code, key, label, answer: answer.answer, url: answer.recording_url || answer.recordingUrl };
+    }).filter(Boolean);
+    const extra = { slot: item.slot, part: item.part, ownItem: true };
+    return item.skill === 'writing' ? writingJob('aptis', item.id, entries, extra) : speakingJob('aptis', item.id, entries, extra);
+  });
+}
+
+function isClassRow(table, row) {
+  return table === 'practice_results' && submissionKind(row.metadata) === 'homework';
+}
+
+export async function buildJobs(table, row) {
+  let jobs;
+  if (isClassRow(table, row)) {
+    const { band, session_number: sessionNumber } = row.metadata;
+    jobs = isAiSession(band, sessionNumber) ? buildClassJobs(row, await loadClassItems(band, sessionNumber)) : [];
+  } else {
+    jobs = table === 'vstep_results' ? buildVstepJobs(row) : buildPracticeJobs(row);
+  }
   return jobs.filter((job) => Object.keys(job.keyByCode).length);
+}
+
+// Kết quả của đối tác → { overview, answers } để lưu. Bài Lớp Học bỏ hết band/điểm.
+function toStoredResult(result, job) {
+  const normalized = normalizeGradingResult(result, job);
+  if (!job.ownItem) return normalized;
+  // Đề Speaking của buổi chỉ có 1 Part → mọi nhận xét chung đều thuộc Part đó.
+  if (job.part) normalized.overview.parts?.forEach((part) => { part.part = job.part; });
+  const parts = job.part ? [job.part] : Object.keys(job.keyByCode).map((code) => Number(code.match(/^question(\d)/)?.[1]));
+  return withoutScores(normalized, new Set(parts));
 }
 
 // practice_results lưu set_id = 'writingkey001'; đối tác cần id của bài trong bảng lessons.
 async function resolveItemId(job) {
-  if (job.exam !== 'aptis' || job.skill !== 'writing') return String(job.itemId || '');
+  if (job.ownItem || job.exam !== 'aptis' || job.skill !== 'writing') return String(job.itemId || '');
   const fileKey = String(job.itemId || '').trim();
   if (!/^[\w-]+$/.test(fileKey)) return '';
   const lesson = await selectFrom('lessons', {
@@ -187,8 +236,8 @@ async function transferRecording(rawUrl) {
 
 // ---------- Gửi bài ----------
 
-function externalId(table, rowId, skill, attempt) {
-  return `mh-${table === 'vstep_results' ? 'v' : 'p'}-${rowId}-${skill}-${attempt}`;
+function externalId(table, rowId, slot, attempt) {
+  return `mh-${table === 'vstep_results' ? 'v' : 'p'}-${rowId}-${slot}-${attempt}`;
 }
 
 async function sendJob(table, rowId, job, attempt) {
@@ -212,7 +261,7 @@ async function sendJob(table, rowId, job, attempt) {
   }
 
   const created = await createGrading({
-    externalId: externalId(table, rowId, job.skill, attempt),
+    externalId: externalId(table, rowId, job.slot, attempt),
     exam: job.exam,
     skill: job.skill,
     itemId,
@@ -258,7 +307,7 @@ async function startJob(table, rowId, job, state) {
     }
     return { ...base, attempt, status: 'queued', id: sent.id, ...(sent.note ? { note: sent.note } : {}) };
   } catch (error) {
-    console.error('Gửi chấm AI lỗi:', table, rowId, job.skill, error.status || '', error.code || '', error.message);
+    console.error('Gửi chấm AI lỗi:', table, rowId, job.slot, error.status || '', error.code || '', error.message);
     return failureState(error, { ...base, attempt }, Date.now());
   }
 }
@@ -300,15 +349,15 @@ function sendingState(previous, skill, now, { force = false } = {}) {
 
 // Ghi cả metadata nhưng chỉ khi bài chưa bị nơi khác sửa từ lúc đọc (2 tab cùng mở, giáo
 // viên vừa lưu điểm...). Trả false nếu không ghi được → người gọi đọc lại rồi tính tiếp.
-async function saveMetadata(table, row, skill, metadata) {
+async function saveMetadata(table, row, slot, metadata) {
   const same = (column, value) => (value === undefined || value === null
     ? { column, operator: 'is', value: 'null' }
     : { column, value });
   const before = isObject(row.metadata) ? row.metadata : {};
   const updated = await updateTable(table, [
     { column: 'id', value: row.id },
-    same(`metadata->ai_grading->${skill}->>started_at`, before.ai_grading?.[skill]?.started_at),
-    same(`metadata->ai_grading->${skill}->>status`, before.ai_grading?.[skill]?.status),
+    same(`metadata->ai_grading->${slot}->>started_at`, before.ai_grading?.[slot]?.started_at),
+    same(`metadata->ai_grading->${slot}->>status`, before.ai_grading?.[slot]?.status),
     same('metadata->>admin_graded_at', before.admin_graded_at)
   ], { metadata }, { columns: 'id' });
   return Array.isArray(updated) && updated.length > 0;
@@ -325,33 +374,38 @@ function readRow(table, id) {
 
 // Gọi TRƯỚC khi lưu bài nộp: đánh dấu "đang gửi" luôn trong bản ghi để không phải ghi thêm
 // một lượt. Đồng thời bỏ dữ liệu chấm do trình duyệt gửi lên (không để học viên tự chế).
-export function withInitialGradingState(table, row) {
+// Không ném lỗi: không đọc được đề của buổi học thì vẫn lưu bài, chỉ là chưa gửi AI.
+export async function withInitialGradingState(table, row) {
   const metadata = isObject(row.metadata) ? { ...row.metadata } : row.metadata;
   if (!isObject(metadata)) return row;
   ['ai_grading', 'ai_writing', 'ai_speaking'].forEach((key) => delete metadata[key]);
   const cleanRow = { ...row, metadata };
   if (!isPartnerGradingConfigured()) return cleanRow;
-  const jobs = buildJobs(table, cleanRow);
+  const jobs = await buildJobs(table, cleanRow).catch((error) => {
+    console.error('Không dựng được bài gửi AI:', table, error);
+    return [];
+  });
   if (jobs.length) {
     const now = Date.now();
-    metadata.ai_grading = Object.fromEntries(jobs.map((job) => [job.skill, sendingState(null, job.skill, now)]));
+    metadata.ai_grading = Object.fromEntries(jobs.map((job) => [job.slot, sendingState(null, job.skill, now)]));
   }
   return cleanRow;
 }
 
 // Gửi các bài đang ở trạng thái "đang gửi" của một bản ghi rồi lưu trạng thái mới.
 async function runJobs(table, row, jobs) {
+  if (!jobs.length) return {};
   const results = await Promise.all(jobs.map((job) => (
-    startJob(table, row.id, job, row.metadata.ai_grading[job.skill])
+    startJob(table, row.id, job, row.metadata.ai_grading[job.slot])
   )));
-  const states = Object.fromEntries(jobs.map((job, index) => [job.skill, results[index]]));
-  if (await saveMetadata(table, row, jobs[0].skill, withStates(row, states))) return states;
+  const states = Object.fromEntries(jobs.map((job, index) => [job.slot, results[index]]));
+  if (await saveMetadata(table, row, jobs[0].slot, withStates(row, states))) return states;
   // Bài vừa được sửa ở nơi khác (vd giáo viên lưu điểm) → đọc lại rồi ghi thêm lần nữa.
   const fresh = await readRow(table, row.id);
   const owned = fresh && jobs.every((job) => (
-    fresh.metadata?.ai_grading?.[job.skill]?.started_at === row.metadata.ai_grading[job.skill].started_at
+    fresh.metadata?.ai_grading?.[job.slot]?.started_at === row.metadata.ai_grading[job.slot].started_at
   ));
-  if (owned) await saveMetadata(table, fresh, jobs[0].skill, withStates(fresh, states));
+  if (owned) await saveMetadata(table, fresh, jobs[0].slot, withStates(fresh, states));
   return states;
 }
 
@@ -359,7 +413,8 @@ async function runJobs(table, row, jobs) {
 export function startGradingInBackground(req, table, row) {
   const pending = Object.values(row?.metadata?.ai_grading || {}).some((state) => state?.status === 'sending');
   if (!pending) return;
-  const work = runJobs(table, row, buildJobs(table, row))
+  const work = buildJobs(table, row)
+    .then((jobs) => runJobs(table, row, jobs.filter((job) => row.metadata.ai_grading[job.slot])))
     .catch((error) => console.error('Gửi chấm AI nền lỗi:', table, row.id, error));
   if (typeof req.waitUntil === 'function') req.waitUntil(work);
 }
@@ -367,8 +422,8 @@ export function startGradingInBackground(req, table, row) {
 async function startDueJobs(table, row, { force, isAdmin }) {
   const now = Date.now();
   const current = row.metadata?.ai_grading || {};
-  const jobs = buildJobs(table, row).filter((job) => {
-    const state = current[job.skill];
+  const jobs = (await buildJobs(table, row)).filter((job) => {
+    const state = current[job.slot];
     if (!shouldStart(state, { now, force, isAdmin })) return false;
     // Bài cũ đã được AI trước đây chấm đủ câu → giữ nguyên, trừ khi bấm chấm.
     const old = row.metadata?.[BUCKETS[job.skill]] || {};
@@ -377,10 +432,10 @@ async function startDueJobs(table, row, { force, isAdmin }) {
   if (!jobs.length) return current;
 
   const sending = Object.fromEntries(jobs.map((job) => (
-    [job.skill, sendingState(current[job.skill], job.skill, now, { force })]
+    [job.slot, sendingState(current[job.slot], job.skill, now, { force })]
   )));
   const metadata = withStates(row, sending);
-  if (!await saveMetadata(table, row, jobs[0].skill, metadata)) {
+  if (!await saveMetadata(table, row, jobs[0].slot, metadata)) {
     // Request khác vừa giành gửi bài này.
     return (await readRow(table, row.id))?.metadata?.ai_grading || current;
   }
@@ -391,13 +446,13 @@ async function startDueJobs(table, row, { force, isAdmin }) {
 // Hỏi đối tác các bài đang chấm. Trả null nếu chưa bài nào xong (không ghi DB).
 async function pollPending(states) {
   const finished = {};
-  await Promise.all(Object.entries(states).map(async ([skill, state]) => {
+  await Promise.all(Object.entries(states).map(async ([slot, state]) => {
     if (!PENDING.has(state?.status) || !state.id) return;
     try {
       const data = await fetchGrading(state.id);
-      if (FINISHED.has(data?.status) || data?.status === 'failed') finished[skill] = data;
+      if (FINISHED.has(data?.status) || data?.status === 'failed') finished[slot] = data;
     } catch (error) {
-      if (error.code === 'grading_not_found') finished[skill] = { status: 'failed', failureCode: error.code };
+      if (error.code === 'grading_not_found') finished[slot] = { status: 'failed', failureCode: error.code };
       else console.warn('Hỏi kết quả chấm AI lỗi:', state.id, error.status || '', error.message);
     }
   }));
@@ -409,26 +464,27 @@ async function saveFinished(table, id, finished) {
     const row = await readRow(table, id);
     if (!row) return {};
     const current = row.metadata?.ai_grading || {};
-    const jobs = buildJobs(table, row);
+    const jobs = await buildJobs(table, row);
     const states = {};
     const buckets = {};
-    Object.entries(finished).forEach(([skill, data]) => {
-      const state = current[skill];
-      const job = jobs.find((item) => item.skill === skill);
+    Object.entries(finished).forEach(([slot, data]) => {
+      const state = current[slot];
+      const job = jobs.find((item) => item.slot === slot);
       if (!PENDING.has(state?.status) || !job) return;   // tab khác đã lưu
       const { retry_after: _retry, code: _code, ...base } = state;
       const next = { ...base, status: data.status, finished_at: data.completedAt || new Date().toISOString() };
       if (data.failureCode) next.code = String(data.failureCode);
       if (data.result) {
-        const { overview, answers } = normalizeGradingResult(data.result, job);
+        const { overview, answers } = toStoredResult(data.result, job);
+        const bucket = BUCKETS[job.skill];
         next.overview = overview;
-        buckets[BUCKETS[skill]] = { ...(row.metadata[BUCKETS[skill]] || {}), ...answers };
+        buckets[bucket] = { ...(buckets[bucket] || row.metadata[bucket] || {}), ...answers };
       }
-      states[skill] = next;
+      states[slot] = next;
     });
-    const skills = Object.keys(states);
-    if (!skills.length) return current;
-    if (await saveMetadata(table, row, skills[0], withStates(row, states, buckets))) return { ...current, ...states };
+    const slots = Object.keys(states);
+    if (!slots.length) return current;
+    if (await saveMetadata(table, row, slots[0], withStates(row, states, buckets))) return { ...current, ...states };
   }
   throw new Error('Không lưu được kết quả chấm AI, vui lòng thử lại');
 }
@@ -436,7 +492,7 @@ async function saveFinished(table, id, finished) {
 // ---------- API dùng chung ----------
 
 const LIGHT_COLUMNS = {
-  practice_results: 'id,user_id,submission_kind:metadata->>submission_kind,ai_grading:metadata->ai_grading',
+  practice_results: 'id,user_id,submission_kind:metadata->>submission_kind,band:metadata->>band,session_number:metadata->>session_number,ai_grading:metadata->ai_grading',
   vstep_results: 'id,user_id,ai_grading:metadata->ai_grading'
 };
 
@@ -456,11 +512,15 @@ export async function getGrading({ table, resultId, user, action = 'ensure' }) {
   if (!light) throw httpError(404, 'Không tìm thấy kết quả');
   const isAdmin = String(user?.role || '').toLowerCase() === 'admin';
   if (!isAdmin && light.user_id !== user?.id) throw httpError(403, 'Bạn không có quyền xem bài này');
-  if (TEACHER_GRADED_KINDS.has(String(light.submission_kind || '').toLowerCase())) {
+  const kind = submissionKind(light);
+  const isClass = kind === 'homework';
+  if (kind === 'aptis_test' || (isClass && !isAiSession(light.band, light.session_number))) {
     throw httpError(403, 'Bài này do giáo viên chấm, không dùng AI chấm.');
   }
 
   let states = light.ai_grading || {};
+  // Bài Lớp Học nộp trước khi có AI: chỉ giáo viên bấm mới gửi (giữ hạn mức 200 bài/ngày).
+  if (isClass && !isAdmin && !Object.keys(states).length) return { states: {}, answers: {} };
   const now = Date.now();
   const force = action === 'start';
   const needsStart = action !== 'check' && (
@@ -474,7 +534,8 @@ export async function getGrading({ table, resultId, user, action = 'ensure' }) {
     if (finished) states = await saveFinished(table, resultId, finished);
   }
 
-  const done = Object.keys(states).filter((skill) => FINISHED.has(states[skill]?.status) && BUCKETS[skill]);
+  const done = [...new Set(Object.keys(states).filter((slot) => FINISHED.has(states[slot]?.status)).map(skillOf))]
+    .filter((skill) => BUCKETS[skill]);
   const answers = {};
   if (done.length) {
     const row = await selectFrom(table, {

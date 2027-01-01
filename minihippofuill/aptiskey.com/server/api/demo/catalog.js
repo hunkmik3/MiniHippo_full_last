@@ -13,6 +13,7 @@
 // thông Supabase.
 
 import { selectFrom } from '../_utils/supabase.js';
+import { loadAllClassItems } from '../_utils/classSessions.js';
 import { demoGuard, cached, byTitle, logicalSetType } from './_shared.js';
 
 // Cấu trúc bám đúng menu + nhãn cột đang hiển thị trên Mini Hippo
@@ -147,6 +148,34 @@ function setItem(row, group) {
   };
 }
 
+// Bài Writing/Speaking buổi 4–7 của Lớp Học: hệ thống chấm AI của đối tác chỉ nhận đề có
+// trong danh mục này. Không phải bài học thử → purpose 'grading' để web bán khoá bỏ qua.
+async function classGroup(skill) {
+  const items = [...(await loadAllClassItems()).values()].flat().filter((item) => item.skill === skill)
+    .map((item) => ({
+      id: item.id,
+      title: item.title,
+      ...(skill === 'writing'
+        ? { topic: null, numSets: null, source: 'lesson', detailUrl: `/api/lessons/demo-lesson?id=${item.id}` }
+        : { description: '', durationMinutes: null, source: 'set', detailUrl: `/api/practice_sets/demo-set?id=${item.id}` }),
+      embedUrl: null
+    }))
+    .sort(byTitle);
+  return { key: `lop_hoc_${skill}`, label: 'Lớp học (chỉ dùng để chấm AI)', purpose: 'grading', count: items.length, items };
+}
+
+// Lớp Học lỗi thì vẫn trả danh mục bài học như thường.
+async function addClassGroups(skills) {
+  await Promise.all(skills.filter((item) => ['writing', 'speaking'].includes(item.skill)).map(async (item) => {
+    try {
+      const group = await classGroup(item.skill);
+      if (group.count) item.modes[0].groups.push(group);
+    } catch (error) {
+      console.error('demo catalog: không tải được đề Lớp Học', error);
+    }
+  }));
+}
+
 export default async function handler(req, res) {
   if (demoGuard(req, res).done) return;
 
@@ -184,6 +213,7 @@ export default async function handler(req, res) {
         }))
       }));
 
+    await addClassGroups(skills);
     return res.status(200).json({ skills, generatedAt: new Date().toISOString() });
   } catch (error) {
     console.error('demo catalog error:', error);

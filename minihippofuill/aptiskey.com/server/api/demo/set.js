@@ -8,6 +8,7 @@
 // Trả nguyên data của bộ đề như trang thi đang dùng (gồm cả đáp án).
 
 import { selectFrom } from '../_utils/supabase.js';
+import { findClassItem, parseClassItemId } from '../_utils/classSessions.js';
 import {
   demoGuard,
   resolveSkill,
@@ -15,6 +16,12 @@ import {
   cached,
   CONTENT_TTL_MS
 } from './_shared.js';
+
+// Đề Speaking của Lớp Học (buổi 4–7), cùng dạng với bộ đề "học theo câu hỏi".
+async function loadClassSet(id) {
+  const item = await findClassItem(id, 'speaking');
+  return item && { id: item.id, title: item.title, type: 'speaking', description: '', data: item.data };
+}
 
 async function loadSet(id) {
   const set = await selectFrom('practice_sets', {
@@ -34,7 +41,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const set = await cached(`set:${id}`, CONTENT_TTL_MS, () => loadSet(id));
+    const set = parseClassItemId(id)
+      ? await loadClassSet(id)
+      : await cached(`set:${id}`, CONTENT_TTL_MS, () => loadSet(id));
     if (!set) {
       return res.status(404).json({ error: 'Không tìm thấy bộ đề' });
     }
