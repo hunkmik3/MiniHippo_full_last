@@ -156,7 +156,7 @@ async function classGroup(skill) {
       id: item.id,
       title: item.title,
       ...(skill === 'writing'
-        ? { topic: null, numSets: null, source: 'lesson', detailUrl: `/api/lessons/demo-lesson?id=${item.id}` }
+        ? { topic: item.data.club_name, numSets: null, source: 'lesson', detailUrl: `/api/lessons/demo-lesson?id=${item.id}` }
         : { description: '', durationMinutes: null, source: 'set', detailUrl: `/api/practice_sets/demo-set?id=${item.id}` }),
       embedUrl: null
     }))

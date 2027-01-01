@@ -15,6 +15,17 @@ const BANDS = ['B1', 'B2'];
 const CONTENT_TTL_MS = 60 * 1000;
 const PLACEHOLDER_TOPICS = new Set(['', 'TOPIC']);
 
+// Đề không ghi chủ đề câu lạc bộ thì dùng tên này (đối tác cần có chủ đề mới nhận xét Part 1–3).
+const DEFAULT_CLUB = 'MINI HIPPO CLUB';
+// Lời hướng dẫn từng Part, giống các đề Writing ôn thi. Thiếu phần này đối tác báo
+// "ngữ cảnh chưa đầy đủ" và không nhận xét Part 1–3.
+const WRITING_RULES = {
+  1: (count) => `Hãy nhận xét ${count} câu trả lời ngắn sau theo khung Aptis, yêu cầu mỗi câu trả lời 1-10 từ, đơn giản, viết hoa chữ đầu và có dấu chấm cuối câu. Mỗi câu hỏi là một câu hỏi độc lập, đề đã đầy đủ.`,
+  2: (count) => `Hãy nhận xét ${count} câu trả lời sau theo khung Aptis, độ dài mỗi câu 20-45 từ. Mỗi câu hỏi là một câu hỏi độc lập, đề đã đầy đủ.`,
+  3: (count) => `Hãy nhận xét ${count} câu trả lời sau trong phòng chat của câu lạc bộ theo khung Aptis, độ dài mỗi câu 30-60 từ. Mỗi câu hỏi là một câu hỏi độc lập, đề đã đầy đủ.`,
+  4: () => 'Hãy nhận xét 2 email sau theo khung Aptis, độ dài 50-75 từ cho email 1 và 120-225 từ cho email 2.'
+};
+
 const DEFAULT_INTROS = {
   1: "Part One. In this part, I'm going to ask you some short questions about yourself and your interests. You will have 30 seconds to reply to each question.",
   2: "Part Two. In this part I'm going to ask you to describe a picture. Then I will ask you some questions about it. You will have 45 seconds for each response.",
@@ -133,19 +144,33 @@ function buildWritingItems(pages) {
   const toItem = (questions, email) => {
     const dict = (pattern) => Object.fromEntries(questions.filter((item) => pattern.test(item.code))
       .map((item) => [item.code, plain(item.prompt)]));
+    const club = (email && topicOf(email.page)) || firstTopic || DEFAULT_CLUB;
+    const blanks = (pattern) => Object.fromEntries(questions.filter((item) => pattern.test(item.code))
+      .map((item) => [item.code === 'question2' ? item.code : `${item.code}_answer`, '']));
+    const rules = Object.fromEntries([1, 2, 3, 4].map((part) => {
+      const count = questions.filter((item) => item.code.startsWith(`question${part}`)).length;
+      return [`promptText_question${part}`, count
+        ? `Người này đang là thành viên của câu lạc bộ ${club}. ${WRITING_RULES[part](count)}\n\n` : ''];
+    }));
     const emailPrompt = (code) => plain(questions.find((item) => item.code === code)?.prompt);
     return {
       skill: 'writing',
       questions,
       data: {
-        club_name: (email && topicOf(email.page)) || firstTopic || 'CLUB',
+        club_name: club,
         questions1: dict(/^question1_/),
+        questions1_answer: blanks(/^question1_/),
         questions2: dict(/^question2/),
+        questions2_answer: blanks(/^question2/),
         questions3: dict(/^question3_/),
+        questions3_answer: blanks(/^question3_/),
         questions4_main: email
           ? [email.page.data.topicInstruction, email.page.data.contextText].map(plain).filter(Boolean).join('\n\n') : '',
         question4_1_text: emailPrompt('question4_1'),
-        question4_2_text: emailPrompt('question4_2')
+        question4_2_text: emailPrompt('question4_2'),
+        question4_1_text_answer: '',
+        question4_2_text_answer: '',
+        ...rules
       }
     };
   };

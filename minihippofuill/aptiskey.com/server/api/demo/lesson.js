@@ -134,7 +134,7 @@ async function buildClassLesson(id) {
   return {
     status: 200,
     body: {
-      lesson: { id: item.id, part: 'writing', title: item.title, topic: null, numSets: null },
+      lesson: { id: item.id, part: 'writing', title: item.title, topic: item.data.club_name, numSets: null },
       data,
       variables: Object.keys(data),
       demo: true
