@@ -13,7 +13,7 @@ const {
   startGradingInBackground, withInitialGradingState
 } = await import('./aiGradingJobs.js');
 const { buildDiffText, normalizeGradingResult, withoutScoreTalk } = await import('./partnerGrading.js');
-const { clearClassItemsCache, parseClassItemId } = await import('./classSessions.js');
+const { buildClassItems, clearClassItemsCache, parseClassItemId } = await import('./classSessions.js');
 
 const STUDENT = { id: 'student-1', role: 'user' };
 const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
@@ -407,6 +407,54 @@ test('Lớp Học: 2 chủ đề email → 2 bài chấm, lưu chung nhận xét
   assert.equal(answers.writing['writing-email-2__q4_1'].feedback, 'Nhận xét English.');
   assert.deepEqual(done.writing_2.overview, { priorities: ['Ôn thì quá khứ.'], parts: [{ part: 4, summary: 'Email rõ ý.', language: 'Câu còn ngắn.' }] });
   assert.doesNotMatch(JSON.stringify(db.practice_results[0].metadata.ai_grading), /B1|score|level/i);
+});
+
+test('Lớp Học: buổi nhiều câu → mỗi đề đúng khuôn 5/1/3 câu, câu mượn không lấy nhận xét', async () => {
+  clearClassItemsCache();
+  const questions = (prefix, count) => Array.from({ length: count }, (_, i) => ({ key: `${prefix}${i + 1}`, prompt: `${prefix} ${i + 1}?` }));
+  const pages = [
+    { type: 'writing-short', data: { questions: questions('q', 8) } },
+    { type: 'writing-sentences', data: { questions: questions('s', 2) } },
+    { type: 'writing-chat', data: { questions: questions('c', 3) } }
+  ];
+  const items = buildClassItems('B1', 5, pages);
+  const codes = items.map((item) => item.questions.map((q) => `${q.code}=${q.prompt}${q.borrowed ? ' (mượn)' : ''}`));
+  assert.deepEqual(codes, [
+    ['question1_1=q 1?', 'question1_2=q 2?', 'question1_3=q 3?', 'question1_4=q 4?', 'question1_5=q 5?',
+      'question2=s 1?', 'question3_1=c 1?', 'question3_2=c 2?', 'question3_3=c 3?'],
+    ['question1_1=q 4? (mượn)', 'question1_2=q 5? (mượn)', 'question1_3=q 6?', 'question1_4=q 7?', 'question1_5=q 8?', 'question2=s 2?']
+  ]);
+  assert.deepEqual(items.map((item) => item.partLabels), [{ 1: 'câu 1–5', 2: 'câu 1' }, { 1: 'câu 6–8', 2: 'câu 2' }]);
+  assert.equal(items[1].data.questions1.question1_5, 'q 8?');
+  assert.ok(items.every((item) => parseClassItemId(item.id)?.skill === 'writing'));
+
+  db.practice_sets = [sessionContent('B1-5', pages)];
+  const answer = (key, prompt) => ({ key, prompt, answer: `Trả lời ${prompt}` });
+  const row = (part1) => ({ ...classRow({}, { band: 'B1', session_number: 5, user_answers: { part1 } }) });
+  // Chỉ làm câu 5 (câu mượn của đề 2) → không gửi đề 2.
+  assert.deepEqual((await buildJobs('practice_results', row([answer('writing-short-0__q5', 'q 5?')]))).map((job) => job.slot), ['writing']);
+  const [, second] = await buildJobs('practice_results', row([answer('writing-short-0__q5', 'q 5?'), answer('writing-short-0__q8', 'q 8?')]));
+  assert.deepEqual(Object.keys(second.texts), ['question1_2', 'question1_5']);
+  assert.deepEqual(second.keyByCode, { question1_5: 'writing-short-0__q8' });
+});
+
+test('Lớp Học: AI trả về rỗng hoặc chỉ than thiếu ngữ cảnh → cho thử lại bằng mã mới', async () => {
+  for (const reply of [
+    { status: 'needs_review', failureCode: 'invalid_feedback', result: null },
+    { status: 'needs_review', result: { overview: null, parts: [{ part: 1, summary: 'Không thể đánh giá phần này vì ngữ cảnh đề chưa đầy đủ.',
+      tasks: [{ taskId: 'question1_1', feedback: 'Không thể đánh giá câu này vì phần thiếu ngữ cảnh đầy đủ.' }] }] } }
+  ]) {
+    seedB24();
+    db.practice_results = [classRow({}, { user_answers: { part1: B2_ANSWERS.part1 }, ai_grading: { writing: { status: 'queued', id: 'rong', attempt: 1, tries: 1, started_at: new Date().toISOString() } } })];
+    partner.sent.length = 0;
+    partner.results.rong = reply;
+    const { states, answers } = await ensure('c1');
+    assert.equal(states.writing.status, 'failed');
+    assert.deepEqual(answers, {});
+    const again = await getGrading({ table: 'practice_results', resultId: 'c1', user: STUDENT, action: 'start' });
+    assert.equal(again.states.writing.status, 'queued');
+    assert.equal(partner.sent[0].externalId, 'mh-p-c1-writing-2');
+  }
 });
 
 test('Lớp Học: Speaking ghép đúng tranh + câu hỏi, mỗi Part một bài chấm', async () => {

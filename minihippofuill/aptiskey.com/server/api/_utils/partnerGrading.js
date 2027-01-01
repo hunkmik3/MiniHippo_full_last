@@ -273,7 +273,15 @@ export function withoutScoreTalk(value) {
     .join(' ').trim().replace(/;$/, '.');
 }
 
-const cleanList = (list) => (list || []).map(withoutScoreTalk).filter(Boolean);
+// Đề của buổi học đã đủ câu hỏi nhưng chỉ có vài Part → câu than "thiếu ngữ cảnh" không giúp gì học viên.
+const NO_CONTEXT = /(?:thiếu|chưa đủ|không đủ)\s+(?:\S+\s+)?ngữ cảnh|ngữ cảnh(?:\s+\S+){0,3}\s+(?:chưa|không)\s+(?:đầy\s+)?đủ/iu;
+
+function classComment(value) {
+  return withoutScoreTalk(value).split(/(?<=[.!?;])\s+/).filter((sentence) => !NO_CONTEXT.test(sentence))
+    .join(' ').replace(/;$/, '.');
+}
+
+const cleanList = (list) => (list || []).map(classComment).filter(Boolean);
 
 // answeredParts: các Part học viên có làm trong đề này. Đề của buổi học thường chỉ có vài Part
 // nên nhận xét kiểu "Part 1 để trống" là vô nghĩa → bỏ.
@@ -282,11 +290,11 @@ export function withoutScores({ overview = {}, answers = {} }, answeredParts) {
     .some((match) => !answeredParts.has(Number(match[1])));
   const parts = (overview.parts || []).filter((part) => answeredParts.has(part.part)).map((part) => compact({
     part: part.part,
-    summary: withoutScoreTalk(part.summary),
+    summary: classComment(part.summary),
     ...Object.fromEntries(APTIS_PART_NOTES.filter((key) => key !== 'scoreReason')
-      .map((key) => [key, withoutScoreTalk(part[key])])),
+      .map((key) => [key, classComment(part[key])])),
     priorities: cleanList(part.priorities)
-  }));
+  })).filter((part) => Object.keys(part).length > 1);
   return {
     overview: compact({
       priorities: cleanList(overview.priorities).filter((item) => !aboutMissingPart(item)),
@@ -296,11 +304,11 @@ export function withoutScores({ overview = {}, answers = {} }, answeredParts) {
       const { score: _score, criteria: _criteria, ...rest } = grading;
       return [key, compact({
         ...rest,
-        feedback: withoutScoreTalk(rest.feedback),
+        feedback: classComment(rest.feedback),
         strengths: cleanList(rest.strengths),
         improvements: cleanList(rest.improvements),
-        corrections: (rest.corrections || []).map((item) => compact({ ...item, explanation: withoutScoreTalk(item.explanation) }))
+        corrections: (rest.corrections || []).map((item) => compact({ ...item, explanation: classComment(item.explanation) }))
       })];
-    }))
+    }).filter(([, grading]) => Object.keys(grading).some((key) => key !== 'source')))
   };
 }

@@ -3,7 +3,8 @@
 //
 // Nội dung buổi nằm ở practice_sets (session_content) dạng nhiều trang, còn đối tác chỉ
 // hiểu đề Aptis (questions1..4 / pages[]). File này đổi 1 buổi thành 1 hoặc nhiều đề:
-//   - Writing: 1 đề; có 2 chủ đề email thì thêm 1 đề nữa (mỗi đề chỉ chứa được 1 cặp email).
+//   - Writing: mỗi đề đúng khuôn chuẩn (Part 1 = 5 câu, Part 2 = 1, Part 3 = 3, 1 cặp email).
+//     Buổi có nhiều câu hơn thì tách thành nhiều đề; gộp vào 1 đề là đối tác báo thiếu ngữ cảnh.
 //   - Speaking: mỗi Part 1 đề.
 // Đối tác lấy đề qua /api/lessons/demo-catalog + demo-lesson + demo-set (server/api/demo),
 // aiGradingJobs.js dùng cùng hàm này để ghép câu trả lời với mã câu → hai bên luôn khớp.
@@ -40,11 +41,11 @@ export function isAiSession(band, sessionNumber) {
 // Mã đề cố định theo band + buổi + kỹ năng + thứ tự (dạng UUID như các đề khác).
 function itemId(band, sessionNumber, skill, index) {
   const session = String(sessionNumber).padStart(3, '0');
-  return `c1a55000-00${band.toLowerCase()}-4${session}-8${skill === 'speaking' ? '1' : '0'}0${index}-000000000000`;
+  return `c1a55000-00${band.toLowerCase()}-4${session}-8${skill === 'speaking' ? '1' : '0'}${String(index).padStart(2, '0')}-000000000000`;
 }
 
 export function parseClassItemId(id) {
-  const match = String(id || '').match(/^c1a55000-00(b[12])-4(\d{3})-8([01])0([1-9])-000000000000$/);
+  const match = String(id || '').match(/^c1a55000-00(b[12])-4(\d{3})-8([01])(\d{2})-000000000000$/);
   if (!match) return null;
   const [, band, session, skill, index] = match;
   const parsed = {
@@ -111,6 +112,30 @@ function emailPair(page, pageIndex) {
   });
 }
 
+// Số câu mỗi Part trong một đề chuẩn.
+const PART_SIZE = { 1: 5, 2: 1, 3: 3 };
+
+// 9 câu Part 1 → [câu 1–5], [câu 5–9]: nhóm cuối mượn câu của nhóm trước cho đủ số câu chuẩn.
+// Câu mượn (borrowed) chỉ để đề đủ khuôn, không lấy nhận xét lần hai.
+function splitPart(part, list) {
+  const size = PART_SIZE[part];
+  const groups = [];
+  for (let start = 0; start < list.length; start += size) {
+    const from = Math.max(0, Math.min(start, list.length - size));
+    const own = [start + 1, Math.min(start + size, list.length)];
+    groups.push({
+      range: list.length > size ? `câu ${own[0] === own[1] ? own[0] : own.join('–')}` : '',
+      questions: list.slice(from, from + size).map((item, offset) => ({
+        ...item,
+        label: `Part ${part} câu ${from + offset + 1}`,
+        code: part === 2 ? 'question2' : `question${part}_${offset + 1}`,
+        ...(from + offset < start ? { borrowed: true } : {})
+      }))
+    });
+  }
+  return groups;
+}
+
 function buildWritingItems(pages) {
   const lists = { part1: [], part2: [], part3: [] };
   const emails = [];
@@ -133,15 +158,12 @@ function buildWritingItems(pages) {
     }
   });
 
-  const numbered = (part, list) => list.map((item, index) => ({
-    ...item,
-    label: `Part ${part} câu ${index + 1}`,
-    code: part === 2 && list.length === 1 ? 'question2' : `question${part}_${index + 1}`
-  }));
-  const first = [...numbered(1, lists.part1), ...numbered(2, lists.part2), ...numbered(3, lists.part3)];
+  const groups = [1, 2, 3].map((part) => splitPart(part, lists[`part${part}`]));
   const firstTopic = topicOf(pages.find((page) => String(page?.type || '').startsWith('writing-') && topicOf(page)));
 
-  const toItem = (questions, email) => {
+  const toItem = (index) => {
+    const email = emails[index];
+    const questions = [...groups.flatMap((list) => list[index]?.questions || []), ...(email?.pair || [])];
     const dict = (pattern) => Object.fromEntries(questions.filter((item) => pattern.test(item.code))
       .map((item) => [item.code, plain(item.prompt)]));
     const club = (email && topicOf(email.page)) || firstTopic || DEFAULT_CLUB;
@@ -156,6 +178,8 @@ function buildWritingItems(pages) {
     return {
       skill: 'writing',
       questions,
+      // Part bị tách ra nhiều đề → ghi rõ đề này nhận xét câu nào.
+      partLabels: Object.fromEntries(groups.flatMap((list, at) => (list[index]?.range ? [[at + 1, list[index].range]] : []))),
       data: {
         club_name: club,
         questions1: dict(/^question1_/),
@@ -174,11 +198,8 @@ function buildWritingItems(pages) {
       }
     };
   };
-  if (!first.length && !emails.length) return [];
-  return [
-    toItem([...first, ...(emails[0]?.pair || [])], emails[0]),
-    ...emails.slice(1).map((email) => toItem(email.pair, email))
-  ];
+  const count = Math.max(emails.length, ...groups.map((list) => list.length));
+  return Array.from({ length: count }, (_, index) => toItem(index));
 }
 
 function partNumber(...labels) {

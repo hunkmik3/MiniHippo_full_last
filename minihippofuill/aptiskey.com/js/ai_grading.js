@@ -178,9 +178,11 @@
     // Lớp Học: gộp nhận xét của mọi phần đã xong vào 1 khung, không có điểm/band.
     function renderComments(states) {
         const seen = {};
-        const parts = states.flatMap((state) => (state.overview?.parts || []).map((part) => {
+        const parts = states.flatMap((state) => state.overview?.parts || []).sort((a, b) => a.part - b.part).map((part) => {
             seen[part.part] = (seen[part.part] || 0) + 1;
-            const title = `Part ${escapeHtml(part.part)}${seen[part.part] > 1 ? ` (bài ${seen[part.part]})` : ''}`;
+            // Part có nhiều câu được gửi thành nhiều đề: label = 'câu 6–9'.
+            const which = part.label || (seen[part.part] > 1 ? `bài ${seen[part.part]}` : '');
+            const title = `Part ${escapeHtml(part.part)}${which ? ` (${escapeHtml(which)})` : ''}`;
             const notes = PART_NOTES.filter((key) => part[key]);
             return `
                 <div class="mt-2 border rounded bg-white px-2 py-1">
@@ -189,7 +191,7 @@
                     ${notes.map((key) => `<div class="small mt-1"><strong>${LABELS[key]}:</strong> ${multiline(part[key])}</div>`).join('')}
                     ${renderList('Nên ưu tiên', part.priorities, '#b35c00')}
                 </div>`;
-        }));
+        });
         const priorities = [...new Set(states.flatMap((state) => state.overview?.priorities || []))];
         return `
             <div class="p-3 border rounded mb-2 text-start" style="background:#f6f9ff;">
@@ -212,9 +214,9 @@
     }
 
     // Trạng thái chưa có kết quả → câu thông báo.
-    function renderStatus(state, { auto, hasOldGrading, commentsOnly }) {
+    function renderStatus(state, { auto, hasOldGrading, commentsOnly, partial }) {
         const status = state?.status;
-        if (commentsOnly) return renderCommentStatus(state, auto);
+        if (commentsOnly) return renderCommentStatus(state, auto, partial);
         if (['sending', 'queued', 'processing'].includes(status)) {
             return box('AI đang chấm bài, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', SPINNER);
         }
@@ -232,10 +234,12 @@
         return box(`${hasOldGrading ? 'Nhận xét bên dưới là của AI trước đây.' : 'Bài này chưa được AI chấm.'}${button('Chấm AI')}`);
     }
 
-    function renderCommentStatus(state, auto) {
+    // partial: các phần khác của bài đã có nhận xét.
+    function renderCommentStatus(state, auto, partial) {
         const status = state?.status;
+        const what = partial ? 'một phần của bài này' : 'bài này';
         if (['sending', 'queued', 'processing'].includes(status)) {
-            return box('AI đang đọc bài để nhận xét và sửa lỗi, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.', SPINNER);
+            return box(`AI đang đọc ${partial ? 'phần còn lại của bài' : 'bài'} để nhận xét và sửa lỗi, thường mất 1–6 phút (đông bài sẽ lâu hơn). Có thể đóng trang, mở lại sau vẫn xem được.`, SPINNER);
         }
         if (status === 'error') return box('Chưa gửi được bài cho AI, đang tự thử lại...', SPINNER);
         const adminButton = auto ? '' : button('Thử lại');
@@ -243,7 +247,7 @@
         if (status === 'unsupported') return box(`AI chưa đọc được đề của buổi này, giáo viên sẽ nhận xét.${adminButton}`, '<i class="bi bi-info-circle me-1"></i>');
         if (status === 'failed') {
             if (state.code === 'recording_unreadable') return box('AI không đọc được file ghi âm của bài này, giáo viên sẽ nhận xét.', '<i class="bi bi-exclamation-circle me-1"></i>');
-            return box(`AI chưa nhận xét được bài này.${button('Thử lại')}`, '<i class="bi bi-exclamation-circle me-1"></i>');
+            return box(`AI chưa nhận xét được ${what}.${button('Thử lại')}`, '<i class="bi bi-exclamation-circle me-1"></i>');
         }
         return auto ? '' : box(`Bài này chưa có nhận xét của AI.${button('AI nhận xét')}`);
     }
@@ -308,7 +312,7 @@
         const overviewHtml = (skill, message) => {
             const states = statesOf(skill);
             const finished = states.filter(isFinished);
-            const options = { auto: auto && !message, hasOldGrading: hasOldGrading(skill), commentsOnly };
+            const options = { auto: auto && !message, hasOldGrading: hasOldGrading(skill), commentsOnly, partial: finished.length > 0 };
             const done = commentsOnly ? (finished.length ? renderComments(finished) : '') : finished.map(renderOverview).join('');
             if (message && !finished.length && !options.hasOldGrading) {
                 return box(message, '<i class="bi bi-exclamation-circle me-1"></i>');

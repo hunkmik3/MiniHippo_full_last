@@ -68,11 +68,12 @@ function writingJob(exam, itemId, entries, extra = {}) {
   const texts = {};
   const keyByCode = {};
   const shortened = [];
-  for (const { code, key, answer, label } of entries) {
+  for (const { code, key, answer, label, borrowed } of entries) {
     const full = String(answer || '').trim();
     if (!full) continue;
     const limit = exam === 'aptis' ? (APTIS_WORD_LIMITS.find(([pattern]) => pattern.test(code)) || [])[1] : 0;
     texts[code] = limitWords(full, limit);
+    if (borrowed) continue;   // câu thuộc đề khác, gửi kèm cho đủ khuôn đề
     keyByCode[code] = key;
     if (texts[code] !== full) shortened.push(`${label || key} (${limit} từ đầu)`);
   }
@@ -143,12 +144,12 @@ function buildClassJobs(row, items) {
     : Object.values(isObject(metadata.user_answers) ? metadata.user_answers : {}).flat();
   const byKey = new Map((Array.isArray(answered) ? answered : []).filter(isObject).map((item) => [String(item.key || ''), item]));
   return items.filter((item) => item.skill === row.practice_type).map((item) => {
-    const entries = item.questions.map(({ code, key, prompt, label }) => {
+    const entries = item.questions.map(({ code, key, prompt, label, borrowed }) => {
       const answer = byKey.get(key);
       if (!answer || String(answer.prompt || '').trim() !== prompt.trim()) return null;
-      return { code, key, label, answer: answer.answer, url: answer.recording_url || answer.recordingUrl };
+      return { code, key, label, borrowed, answer: answer.answer, url: answer.recording_url || answer.recordingUrl };
     }).filter(Boolean);
-    const extra = { slot: item.slot, part: item.part, ownItem: true };
+    const extra = { slot: item.slot, part: item.part, partLabels: item.partLabels, ownItem: true };
     return item.skill === 'writing' ? writingJob('aptis', item.id, entries, extra) : speakingJob('aptis', item.id, entries, extra);
   });
 }
@@ -175,7 +176,12 @@ function toStoredResult(result, job) {
   // Đề Speaking của buổi chỉ có 1 Part → mọi nhận xét chung đều thuộc Part đó.
   if (job.part) normalized.overview.parts?.forEach((part) => { part.part = job.part; });
   const parts = job.part ? [job.part] : Object.keys(job.keyByCode).map((code) => Number(code.match(/^question(\d)/)?.[1]));
-  return withoutScores(normalized, new Set(parts));
+  const stored = withoutScores(normalized, new Set(parts));
+  stored.overview.parts?.forEach((part) => {
+    const label = job.partLabels?.[part.part];
+    if (label) part.label = label;
+  });
+  return stored;
 }
 
 // practice_results lưu set_id = 'writingkey001'; đối tác cần id của bài trong bảng lessons.
@@ -336,7 +342,7 @@ function sendingState(previous, skill, now, { force = false } = {}) {
   // lượt. Speaking phải tải file lại (URL mới = nội dung khác) nên cần mã mới.
   const expired = previous?.code === 'grading_not_found'
     || (previous?.id && now - Date.parse(previous.started_at || 0) > PARTNER_REQUEUE_MS);
-  const bump = previous && (skill === 'speaking' || expired);
+  const bump = previous && (skill === 'speaking' || expired || previous.renew);
   const restarts = (previous?.restarts || 0) + (previous && force ? 1 : 0);
   return {
     status: 'sending',
@@ -443,6 +449,11 @@ async function startDueJobs(table, row, { force, isAdmin }) {
   return { ...metadata.ai_grading, ...states };
 }
 
+function hasFeedback({ overview, answers }) {
+  return Object.keys(answers).length > 0 || overview.score !== undefined
+    || Boolean(overview.summary || overview.parts?.length);
+}
+
 // Hỏi đối tác các bài đang chấm. Trả null nếu chưa bài nào xong (không ghi DB).
 async function pollPending(states) {
   const finished = {};
@@ -474,11 +485,15 @@ async function saveFinished(table, id, finished) {
       const { retry_after: _retry, code: _code, ...base } = state;
       const next = { ...base, status: data.status, finished_at: data.completedAt || new Date().toISOString() };
       if (data.failureCode) next.code = String(data.failureCode);
-      if (data.result) {
-        const { overview, answers } = toStoredResult(data.result, job);
+      const stored = data.result ? toStoredResult(data.result, job) : null;
+      if (stored && hasFeedback(stored)) {
         const bucket = BUCKETS[job.skill];
-        next.overview = overview;
-        buckets[bucket] = { ...(buckets[bucket] || row.metadata[bucket] || {}), ...answers };
+        next.overview = stored.overview;
+        buckets[bucket] = { ...(buckets[bucket] || row.metadata[bucket] || {}), ...stored.answers };
+      } else if (data.status !== 'failed') {
+        // "Xong" mà không có nhận xét nào (vd needs_review + invalid_feedback) → cho bấm chấm lại.
+        // Gửi cùng mã chỉ nhận lại kết quả rỗng đó nên lần sau phải dùng mã mới (renew).
+        Object.assign(next, { status: 'failed', code: next.code || 'no_feedback', renew: true });
       }
       states[slot] = next;
     });
