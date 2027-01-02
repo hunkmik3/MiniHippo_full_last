@@ -364,7 +364,11 @@
             if (!window.confirm(`Xoá lớp "${item.title}"? ${item.student_count} học viên sẽ thành "Chưa có lớp", tài khoản và bài đã nộp vẫn còn.`)) return;
             run(button, async () => { await api('classes/delete', { id: item.id }); await refresh(); notice('Đã xoá lớp.'); });
         },
-        assign: () => { if (progress) assignForm(); },
+        // Bấm lúc dữ liệu lớp còn đang tải: chờ tải xong rồi mở khung giao bài.
+        assign: (button) => run(button, async () => {
+            if (!progress) await loadProgress();
+            if (progress) assignForm();
+        }),
         'edit-assignment'(button) {
             const row = find(progress.assignments, button);
             openModal(`Sửa lịch: ${row.content.title}`, scheduleFields(row), 'Lưu', async () => {
