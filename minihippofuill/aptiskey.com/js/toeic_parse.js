@@ -1,7 +1,7 @@
 // Đọc câu hỏi / từ vựng dán từ Word, Excel. Hàm thuần — test: server/api/toeic/_parse.test.js.
 (function (scope) {
     const LETTERS = 'ABCDEF';
-    const clean = (value) => String(value ?? '').replace(/\u00a0/g, ' ').replace(/\r\n?/g, '\n').replace(/[\u200b\ufeff]/g, '');
+    const clean = (value) => String(value ?? '').replace(/\u00a0/g, ' ').replace(/\r\n?/g, '\n').replace(/[\u200b\ufeff]/g, '').replace(/©/g, '(C)'); // Word tự đổi (C) thành ©
     const squeeze = (value) => value.replace(/\s+/g, ' ').trim();
 
     // "(A) drop  (B) to drop" → { before, options }. Chỉ nhận các chữ cái đúng thứ tự, bắt đầu từ `from`.
@@ -29,7 +29,8 @@
     // "1B 2C", "1. B", "1-B; 2-C", mỗi dòng "1. Did" → { 1: 'B', 2: 'C' }
     function parseKey(text) {
         const key = {};
-        for (const line of clean(text).split('\n')) {
+        for (const raw of clean(text).split('\n')) {
+            const line = raw.replace(/(\d\s*[.):\-–]?\s*)\(([A-F])\)/gi, '$1$2'); // "1. (B)" → "1. B"
             const letters = [...line.matchAll(/(\d{1,3})\s*[.):\-–]?\s*([A-F])(?![\p{L}\p{N}'])/giu)];
             const rest = line.replace(/(\d{1,3})\s*[.):\-–]?\s*([A-F])(?![\p{L}\p{N}'])/giu, '').replace(/[\s,;|.]+/g, '');
             if (letters.length && !rest) {
@@ -139,6 +140,7 @@
             if (raw.includes('\t')) {
                 cells = raw.split('\t').map(squeeze);
                 if (/^(stt|#|no\.?|\d{1,3}[.)]?)$/i.test(cells[0])) cells.shift();
+                if (!cells.some(Boolean)) continue; // dòng bảng chưa điền
             } else {
                 const plain = line.replace(/^(?:\d{1,3}[.)]|[-•*])\s+/, '');
                 const ipa = plain.match(/\/[^/]+\/|\[[^\]]+\]/);

@@ -86,3 +86,17 @@ test('danh sách học viên', () => {
   ]);
   assert.deepEqual(skipped, ['thiếu mã']);
 });
+
+test('Word tự đổi (C) thành ©: vẫn nhận đủ phương án', () => {
+  const { questions } = parseQuestions('1. I would like __________ by.\n(A) drop\n(B) to drop\n© dropping\n(D) will drop\n2. (A) (B) © (D)\nĐáp án: 1© 2B');
+  assert.deepEqual(questions.map((q) => q.options.length), [4, 4]);
+  assert.equal(questions[0].options[2], 'dropping');
+  assert.deepEqual(questions.map((q) => q.answer), [2, 1]);
+  assert.deepEqual(parseKey('1. (B)\n2. ©'), { 1: 'B', 2: 'C' });
+});
+
+test('bảng từ vựng trong Word còn dòng trống: bỏ qua, không báo lỗi', () => {
+  const { words, skipped } = parseWords('STT\tTừ vựng\tLoại từ\tPhiên âm\tNghĩa tiếng Việt\tCâu ví dụ\n1\tinvoice\tn\t/ˈɪnvɔɪs/\thoá đơn\t\n2\t\t\t\t\t\n3\t\t\t\t\t');
+  assert.deepEqual(words.map((item) => [item.word, item.meaning]), [['invoice', '(n) hoá đơn']]);
+  assert.deepEqual(skipped, []);
+});
