@@ -199,7 +199,16 @@ function buildWritingItems(pages) {
     };
   };
   const count = Math.max(emails.length, ...groups.map((list) => list.length));
-  return Array.from({ length: count }, (_, index) => toItem(index));
+  const items = Array.from({ length: count }, (_, index) => toItem(index));
+  // Bài gửi AI trước 2/1/2027 gộp mọi câu vào đề đầu tiên. Giữ mã câu kiểu đó để vẫn đọc được
+  // kết quả của các bài học viên chưa mở lại (đối tác lưu 90 ngày → bỏ được từ tháng 4/2027).
+  if (items.length) {
+    const codes = new Set(items[0].questions.map((item) => item.code));
+    items[0].mergedQuestions = [1, 2, 3].flatMap((part) => lists[`part${part}`].map((item, index, list) => ({
+      ...item, label: `Part ${part} câu ${index + 1}`, code: part === 2 && list.length === 1 ? 'question2' : `question${part}_${index + 1}`
+    }))).filter((item) => !codes.has(item.code));
+  }
+  return items;
 }
 
 function partNumber(...labels) {

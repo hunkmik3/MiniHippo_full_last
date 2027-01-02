@@ -438,6 +438,21 @@ test('Lớp Học: buổi nhiều câu → mỗi đề đúng khuôn 5/1/3 câu,
   assert.deepEqual(second.keyByCode, { question1_5: 'writing-short-0__q8' });
 });
 
+test('Lớp Học: bài gửi kiểu cũ (gộp 1 đề) vẫn lấy đủ nhận xét câu 6 trở đi', async () => {
+  clearClassItemsCache();
+  db.practice_sets = [sessionContent('B1-4', [{ type: 'writing-short', data: { questions: Array.from({ length: 9 }, (_, i) => ({ key: `q${i + 1}`, prompt: `Câu ${i + 1}?` })) } }])];
+  const part1 = Array.from({ length: 9 }, (_, i) => ({ key: `writing-short-0__q${i + 1}`, prompt: `Câu ${i + 1}?`, answer: `He go ${i + 1}` }));
+  db.practice_results = [classRow({}, { band: 'B1', user_answers: { part1 }, ai_grading: { writing: { status: 'queued', id: 'cu', attempt: 1, tries: 1, started_at: new Date().toISOString() } } })];
+  partner.results.cu = { status: 'needs_review', result: { parts: [{ part: 1, summary: 'Câu ngắn, rõ ý.',
+    corrections: [{ taskId: 'question1_9', quote: 'He go', suggestion: 'He goes', kind: 'error' }],
+    tasks: part1.map((_, i) => ({ taskId: `question1_${i + 1}`, feedback: `Nhận xét ${i + 1}.` })) }] } };
+  const { states, answers } = await ensure('c1');
+  assert.deepEqual(states.writing.overview.parts, [{ part: 1, summary: 'Câu ngắn, rõ ý.' }]);
+  assert.equal(Object.keys(answers.writing).length, 9);
+  assert.equal(answers.writing['writing-short-0__q6'].feedback, 'Nhận xét 6.');
+  assert.equal(answers.writing['writing-short-0__q9'].diffText, '{-He go-}{+He goes+} 9');
+});
+
 test('Lớp Học: AI trả về rỗng hoặc chỉ than thiếu ngữ cảnh → cho thử lại bằng mã mới', async () => {
   for (const reply of [
     { status: 'needs_review', failureCode: 'invalid_feedback', result: null },

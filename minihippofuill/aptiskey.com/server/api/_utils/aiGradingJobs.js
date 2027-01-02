@@ -144,12 +144,16 @@ function buildClassJobs(row, items) {
     : Object.values(isObject(metadata.user_answers) ? metadata.user_answers : {}).flat();
   const byKey = new Map((Array.isArray(answered) ? answered : []).filter(isObject).map((item) => [String(item.key || ''), item]));
   return items.filter((item) => item.skill === row.practice_type).map((item) => {
-    const entries = item.questions.map(({ code, key, prompt, label, borrowed }) => {
+    const toEntries = (questions) => questions.map(({ code, key, prompt, label, borrowed }) => {
       const answer = byKey.get(key);
       if (!answer || String(answer.prompt || '').trim() !== prompt.trim()) return null;
       return { code, key, label, borrowed, answer: answer.answer, url: answer.recording_url || answer.recordingUrl };
     }).filter(Boolean);
-    const extra = { slot: item.slot, part: item.part, partLabels: item.partLabels, ownItem: true };
+    const entries = toEntries(item.questions);
+    const extra = {
+      slot: item.slot, part: item.part, partLabels: item.partLabels, ownItem: true,
+      merged: item.mergedQuestions?.length ? writingJob('aptis', item.id, toEntries(item.mergedQuestions)) : null
+    };
     return item.skill === 'writing' ? writingJob('aptis', item.id, entries, extra) : speakingJob('aptis', item.id, entries, extra);
   });
 }
@@ -170,7 +174,13 @@ export async function buildJobs(table, row) {
 }
 
 // Kết quả của đối tác → { overview, answers } để lưu. Bài Lớp Học bỏ hết band/điểm.
-function toStoredResult(result, job) {
+function toStoredResult(result, sentJob) {
+  let job = sentJob;
+  // Kết quả của bài gửi kiểu cũ (mọi câu gộp 1 đề, xem mergedQuestions ở classSessions.js).
+  const { merged } = job;
+  if (merged && (result?.parts || []).some((part) => (part?.tasks || []).some((task) => merged.keyByCode[task?.taskId]))) {
+    job = { ...job, partLabels: null, texts: { ...job.texts, ...merged.texts }, keyByCode: { ...job.keyByCode, ...merged.keyByCode } };
+  }
   const normalized = normalizeGradingResult(result, job);
   if (!job.ownItem) return normalized;
   // Đề Speaking của buổi chỉ có 1 Part → mọi nhận xét chung đều thuộc Part đó.
