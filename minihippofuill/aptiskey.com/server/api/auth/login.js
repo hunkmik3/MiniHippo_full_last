@@ -44,6 +44,7 @@ export default async function handler(req, res) {
     if (program === 'classroom' || program === 'class') return 'lớp học';
     if (program === 'aptis') return 'aptis';
     if (program === 'toeic') return 'toeic';
+    if (program === 'tinhoc') return 'tin học';
     return '';
   }
 
@@ -58,6 +59,7 @@ export default async function handler(req, res) {
     if (m === 'aptis') return course === 'aptis' || course === 'lớp ôn thi';
     if (m === 'vstep') return course === 'vstep';
     if (m === 'toeic') return course === 'toeic';
+    if (m === 'tinhoc') return course === 'tin học';
     return false;
   }
   // Module tài khoản thuộc về (để trang đăng nhập tự chọn đúng khi học viên chọn nhầm).
@@ -66,6 +68,7 @@ export default async function handler(req, res) {
     if (course === 'lớp học') return 'lop_hoc';
     if (course === 'vstep') return 'vstep';
     if (course === 'toeic') return 'toeic';
+    if (course === 'tin học') return 'tinhoc';
     if (course === 'aptis' || course === 'lớp ôn thi') return 'aptis';
     return '';
   }
@@ -73,6 +76,7 @@ export default async function handler(req, res) {
     if (mod === 'lop_hoc') return 'Lớp Học';
     if (mod === 'vstep') return 'VSTEP';
     if (mod === 'toeic') return 'TOEIC';
+    if (mod === 'tinhoc') return 'Tin học';
     if (mod === 'aptis') return 'Aptis';
     return String(mod || '');
   }

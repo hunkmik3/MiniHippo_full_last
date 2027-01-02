@@ -37,7 +37,8 @@ const dynamicApiRoutes = [
   { regex: /^\/api\/practice_sets\/([^/]+)\/?$/, modulePath: 'api/practice_sets/[action].js', param: 'action' },
   { regex: /^\/api\/users\/([^/]+)\/?$/, modulePath: 'api/users/[action].js', param: 'action' },
   { regex: /^\/api\/vstep\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/vstep/[resource]/[action].js', params: ['resource', 'action'] },
-  { regex: /^\/api\/toeic\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/toeic/[resource]/[action].js', params: ['resource', 'action'] }
+  { regex: /^\/api\/toeic\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/toeic/[resource]/[action].js', params: ['resource', 'action'] },
+  { regex: /^\/api\/tinhoc\/([^/]+)\/([^/]+)\/?$/, modulePath: 'api/tinhoc/[resource]/[action].js', params: ['resource', 'action'] }
 ];
 
 const contentTypes = {
@@ -210,6 +211,7 @@ async function readRequestBody(req) {
 
   return new Promise((resolve, reject) => {
     let raw = '';
+    req.setEncoding('utf8'); // không có dòng này thì chữ tiếng Việt nằm giữa 2 gói dữ liệu bị hỏng
 
     req.on('data', (chunk) => {
       raw += chunk;

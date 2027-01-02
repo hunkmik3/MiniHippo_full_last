@@ -2,12 +2,13 @@
 
 ## Mo ta tong quan
 
-Mini Hippo la web app hoc tieng Anh gom bon module chinh:
+Mini Hippo la web app hoc tieng Anh gom nam module chinh:
 
 - Aptis: Reading, Listening, Writing, Speaking theo cau hoi va theo bo de.
 - Lop Hoc: hoc vien duoc gan vao lop, hoc/nop bai theo tung buoi va deadline.
 - VSTEP: on thi, bai hoc/bai thi duoc giao, quan ly hoc vien/lop/tai nguyen/ket qua.
 - TOEIC: bai tap ve nha theo buoi + tu vung kem 3 game, giao theo lop co deadline.
+- Tin hoc: bo cau hoi trac nghiem theo tung truong, hoc theo chuong, thi thu boc ngau nhien, xep hang.
 
 Ung dung chinh nam trong `minihippofuill/aptiskey.com`. Thu muc goc la ban mirror/bao dong goi, co `local_dev_server.mjs` de chay local server rieng cho app con.
 
@@ -58,6 +59,7 @@ Test hien co:
 ```bash
 node --test minihippofuill/aptiskey.com/server/api/_utils/aiGradingJobs.test.js
 node --test minihippofuill/aptiskey.com/server/api/toeic/*.test.js
+node --test minihippofuill/aptiskey.com/server/api/tinhoc/*.test.js
 ```
 
 Khong thay script build/lint/test tong quat trong `package.json`.
@@ -118,6 +120,7 @@ Luu y bao mat: mot so file tai lieu/test hien dang co hardcoded Supabase URL/key
   - `Lop hoc`: module Lop Hoc.
   - `VSTEP`: module VSTEP.
   - `TOEIC` (learning_program `toeic`): module TOEIC.
+  - `Tin học` (co dau, learning_program `tinhoc`): module Tin hoc.
 - Device quota luu trong `user_devices`; device moi co the revoke device cu neu vuot gioi han.
 
 ## Data model chinh
@@ -149,6 +152,15 @@ TOEIC (`SUPABASE_TOEIC_TABLES.sql`, API `/api/toeic/:resource/:action` trong `se
 - Hoc vien = dong trong `users` co course `TOEIC`, `assigned_class_id` = id lop TOEIC (moi nguoi 1 lop).
 - Cham o server, dap an chi tra ve sau khi nop. Diem tinh theo LAN LAM DAU TIEN; sua dap an thi tu cham lai bai da nop.
 - Trang: `toeic.html`, `toeic_exercise.html`, `toeic_vocab.html` (admin xem thu bang `?content=<id>`, khong luu ket qua), quan ly o `admin_toeic.html`.
+
+Tin hoc (`SUPABASE_TINHOC_TABLES.sql`, API `/api/tinhoc/:resource/:action` trong `server/api/tinhoc/`):
+
+- `tinhoc_banks` (bo de = truong + ten, kem so cau/phut/cach boc de; `chapters` la so dem san, moi lan doi cau hoi phai goi ham SQL `tinhoc_refresh_bank`), `tinhoc_questions` (`problem` khac null = con loi, hoc vien chua thay; `kind` `essay` chi co o Hoc tap), `tinhoc_attempts` (1 luot thi, dang `paper` ghi o dau `_exam.js`).
+- Boc de (`tinhoc_draw`) va xep hang (`tinhoc_ranking`) chay trong database de khoi tai ca nghin cau ra ngoai. Goi ham SQL bang `callFunction` trong `supabase.js`.
+- Phuong an luon xao tron khi hien cho hoc vien (bo de goc hay de dap an A het); cau co phuong an nhac chu cai ("A va B deu dung") thi giu nguyen. Dap an chi tra ve sau khi nop, tru phan Hoc tap.
+- Nhap bo de tu Word: `js/tinhoc_docx.js` doc .docx ngay tren trinh duyet, dap an dung = phuong an in dam. Server import lai file nay de nhan ra cau trung, nen `tools/build_cloudflare.mjs` phai chep no canh `server/`.
+- Hoc vien = dong trong `users` co course `Tin học`; `band` = truong duy nhat duoc hoc, de trong = tu chon.
+- Trang: `tinhoc.html`, `tinhoc_exam.html`, quan ly o `admin_tinhoc.html`. Muc Hoc vien, cua so nhap lieu, thong bao dung chung voi TOEIC qua `js/admin_kit.js` va `server/api/toeic/_students.js`.
 
 Lop Hoc hien luu lop trong `practice_sets` voi logical type `homework_class` trong `data.__practice_type`, vi DB constraint cua `practice_sets.type` chi cho `reading/listening/writing/speaking`.
 

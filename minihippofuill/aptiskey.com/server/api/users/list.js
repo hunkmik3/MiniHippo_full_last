@@ -22,8 +22,8 @@ function resolveLearningProgram(user = {}) {
   if (directProgram === 'vstep') {
     return 'vstep';
   }
-  if (directProgram === 'toeic') {
-    return 'toeic';
+  if (directProgram === 'toeic' || directProgram === 'tinhoc') {
+    return directProgram;
   }
 
   const normalizedCourse = normalize(user.course);
@@ -35,6 +35,9 @@ function resolveLearningProgram(user = {}) {
   }
   if (normalizedCourse === 'toeic') {
     return 'toeic';
+  }
+  if (normalizedCourse === 'tin học') {
+    return 'tinhoc';
   }
 
   return 'aptis';

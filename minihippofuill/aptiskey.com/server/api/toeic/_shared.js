@@ -1,4 +1,4 @@
-// Phần dùng chung của các API /api/toeic/*: kiểm tra quyền, đọc body, báo lỗi.
+// Phần dùng chung của các API /api/toeic/* và /api/tinhoc/*: kiểm tra quyền, đọc body, báo lỗi.
 import parseBody from '../_utils/parseBody.js';
 import { verifyAdminRequest, verifyUserRequest } from '../_utils/auth.js';
 
@@ -32,10 +32,10 @@ function errorText(error) {
 
 export const isDuplicate = (error) => error?.details?.code === '23505' || /duplicate key/i.test(errorText(error));
 
-const isMissingTable = (error) => /toeic_/.test(errorText(error)) && /does not exist|schema cache|could not find/i.test(errorText(error));
-
-// role: 'admin' = giáo viên/quản trị; 'learner' = học viên TOEIC (admin vào được để xem thử).
-export function route(method, role, run) {
+// module: { course (chữ thường), label, prefix (đầu tên bảng), sql (file tạo bảng) }
+// route(method, role, run) — role: 'admin' = giáo viên/quản trị; 'learner' = học viên của module (admin vào được để xem thử).
+export const makeRoute = ({ course, label, prefix, sql }) => function route(method, role, run) {
+  const isMissingTable = (text) => text.includes(prefix) && /does not exist|schema cache|could not find/i.test(text);
   return async function handler(req, res) {
     if (req.method !== method) return res.status(405).json({ error: 'Method not allowed' });
     try {
@@ -43,18 +43,20 @@ export function route(method, role, run) {
       if (!auth.success) throw new ApiError(auth.status || 401, auth.error || 'Unauthorized');
       const { user } = auth;
       const isAdmin = user.role === 'admin';
-      if (!isAdmin && String(user.course || '').trim().toLowerCase() !== 'toeic') {
-        throw new ApiError(403, 'Tài khoản này không thuộc module TOEIC.');
+      if (!isAdmin && String(user.course || '').trim().toLowerCase() !== course) {
+        throw new ApiError(403, `Tài khoản này không thuộc module ${label}.`);
       }
       const body = method === 'GET' ? {} : await parseBody(req).catch(() => { throw new ApiError(400, 'Dữ liệu gửi lên không đọc được'); });
       return res.status(200).json(await run({ user, isAdmin, body: body || {}, query: req.query || {} }));
     } catch (error) {
       if (error instanceof ApiError) return res.status(error.status).json({ error: error.message });
-      if (isMissingTable(error)) {
-        return res.status(500).json({ error: 'Database chưa có bảng TOEIC. Hãy chạy SUPABASE_TOEIC_TABLES.sql.', code: 'MISSING_TOEIC_SCHEMA' });
+      if (isMissingTable(errorText(error))) {
+        return res.status(500).json({ error: `Database chưa có bảng ${label}. Hãy chạy ${sql}.`, code: 'MISSING_SCHEMA' });
       }
-      console.error('TOEIC API lỗi:', req.url, error);
+      console.error(`${label} API lỗi:`, req.url, error);
       return res.status(500).json({ error: 'Máy chủ gặp lỗi, vui lòng thử lại.', details: error?.message || null });
     }
   };
-}
+};
+
+export const route = makeRoute({ course: 'toeic', label: 'TOEIC', prefix: 'toeic_', sql: 'SUPABASE_TOEIC_TABLES.sql' });

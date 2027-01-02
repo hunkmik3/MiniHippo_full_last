@@ -150,6 +150,12 @@ body:has(.toeic-submit-bar) #mh-global-logout { display: none !important; }
 .toeic-cell.is-mid { background: #fef3c7; color: #92400e; }
 .toeic-cell.is-low { background: #fee2e2; color: #b91c1c; }
 .toeic-cell.is-overdue { background: #dc2626; color: #fff; }
+.toeic-answer { display: flex; align-items: flex-start; gap: .5rem; padding: .15rem .5rem; border-radius: 6px; }
+.toeic-answer.is-right { background: #dcfce7; color: #14532d; font-weight: 600; }
+.toeic-answer img, .toeic-thumb { max-height: 90px; max-width: 220px; border-radius: 6px; }
+.toeic-drop { display: block; padding: 2rem 1rem; border: 2px dashed #7f9ae8; border-radius: 10px; background: #f5f8ff; text-align: center; cursor: pointer; }
+.toeic-drop:hover, .toeic-drop.is-over { border-color: #1b3faa; background: #e8eeff; }
+.toeic-problems { max-height: 340px; overflow: auto; }
 #toeicNotice { position: fixed; top: 16px; right: 16px; z-index: 2100; max-width: min(460px, calc(100vw - 32px)); white-space: pre-line; }
 
 @media (max-width: 991px) {

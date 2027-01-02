@@ -71,6 +71,8 @@ log(`✓ dist/: ${staticCount} file tĩnh`);
 for (const entry of ['functions', 'api', 'server']) {
   fs.cpSync(path.join(appTmp, entry), path.join(OUT, entry), { recursive: true });
 }
+// Bộ đọc câu hỏi Tin học dùng chung cho trang web và server (server/api/tinhoc/_exam.js).
+fs.cpSync(path.join(appTmp, 'js', 'tinhoc_docx.js'), path.join(OUT, 'js', 'tinhoc_docx.js'));
 fs.mkdirSync(path.join(OUT, 'node_modules'), { recursive: true });
 fs.cpSync(path.join(APP_DIR, 'node_modules', 'aws4fetch'), path.join(OUT, 'node_modules', 'aws4fetch'), { recursive: true });
 fs.writeFileSync(path.join(OUT, 'package.json'), JSON.stringify({ name: 'minihippo-cf', private: true, type: 'module' }, null, 2));

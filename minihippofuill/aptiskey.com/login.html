@@ -101,6 +101,7 @@
             align-items: center;
             gap: 0.3rem;
         }
+        .module-tab:last-child:nth-child(odd) { grid-column: 1 / -1; }
         .module-tab i { font-size: 1.4rem; }
         .module-tab:hover {
             border-color: #93c5fd;
@@ -123,6 +124,12 @@
             background: linear-gradient(135deg, #ffedd5, #fed7aa);
             color: #7c2d12;
             box-shadow: 0 4px 10px rgba(234, 88, 12, 0.2);
+        }
+        .module-tab[data-module="tinhoc"].active {
+            border-color: #0891b2;
+            background: linear-gradient(135deg, #cffafe, #a5f3fc);
+            color: #164e63;
+            box-shadow: 0 4px 10px rgba(8, 145, 178, 0.2);
         }
         .module-tab[data-module="lop_hoc"].active {
             border-color: #7c3aed;
@@ -163,6 +170,10 @@
                 <div class="module-tab" data-module="toeic">
                     <i class="bi bi-journal-bookmark-fill"></i>
                     TOEIC
+                </div>
+                <div class="module-tab" data-module="tinhoc">
+                    <i class="bi bi-pc-display"></i>
+                    Tin học
                 </div>
             </div>
             </div>
@@ -227,11 +238,12 @@
             aptis: '/home.html',
             vstep: '/vstep_bode.html',
             lop_hoc: '/lop_hoc.html',
-            toeic: '/toeic.html'
+            toeic: '/toeic.html',
+            tinhoc: '/tinhoc.html'
         };
         const SELECTED_MODULE_STORAGE_KEY = 'mh_selected_module';
         const VALID_MODULES = new Set(Object.keys(MODULE_LANDINGS));
-        const MODULE_LABELS = { aptis: 'Aptis ôn thi', lop_hoc: 'Aptis lớp học', vstep: 'VSTEP', toeic: 'TOEIC' };
+        const MODULE_LABELS = { aptis: 'Aptis ôn thi', lop_hoc: 'Aptis lớp học', vstep: 'VSTEP', toeic: 'TOEIC', tinhoc: 'Tin học' };
 
         // Link riêng VSTEP: tên miền vstep.* (vstep.minihippo.edu.vn) hoặc /login?module=vstep
         // (đường dẫn /vstep chuyển về đây — xem _redirects). Khoá module = VSTEP, ẩn ô chọn module.
@@ -282,6 +294,7 @@
             if (normalized === 'aptis') return 'aptis';
             if (normalized === 'vstep') return 'vstep';
             if (normalized === 'toeic') return 'toeic';
+            if (normalized === 'tinhoc') return 'tinhoc';
             return '';
         }
 
@@ -296,6 +309,7 @@
             if (program === 'classroom') return 'lớp học';
             if (program === 'aptis') return 'aptis';
             if (program === 'toeic') return 'toeic';
+            if (program === 'tinhoc') return 'tin học';
             return '';
         }
 
@@ -340,6 +354,7 @@
             if (path === '/') return '';
             if (path.startsWith('/vstep') || path.startsWith('/admin_vstep')) return 'vstep';
             if (path.startsWith('/toeic') || path.startsWith('/admin_toeic')) return 'toeic';
+            if (path.startsWith('/tinhoc') || path.startsWith('/admin_tinhoc')) return 'tinhoc';
             if (path === '/lop_hoc' || path === '/lop-hoc' || path === '/buoi_hoc' || path.startsWith('/admin_lop_hoc')) {
                 return 'lop_hoc';
             }
@@ -368,6 +383,7 @@
             if (mod === 'aptis') return course === 'aptis' || course === 'lớp ôn thi';
             if (mod === 'vstep') return course === 'vstep';
             if (mod === 'toeic') return course === 'toeic';
+            if (mod === 'tinhoc') return course === 'tin học';
             return false;
         }
 
@@ -381,6 +397,7 @@
             if (course === 'lớp học') return 'lop_hoc';
             if (course === 'vstep') return 'vstep';
             if (course === 'toeic') return 'toeic';
+            if (course === 'tin học') return 'tinhoc';
             return 'aptis';
         }
 

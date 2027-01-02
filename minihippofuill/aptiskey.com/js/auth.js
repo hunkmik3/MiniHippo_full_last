@@ -11,6 +11,7 @@ const AUTH_MODULE_LANDINGS = {
     vstep_onthi: '/vstep_bode.html',
     vstep_lophoc: '/vstep_lessons.html',
     toeic: '/toeic.html',
+    tinhoc: '/tinhoc.html',
     lop_hoc: '/lop_hoc.html'
 };
 const AUTH_VALID_MODULES = new Set(Object.keys(AUTH_MODULE_LANDINGS));
@@ -76,6 +77,11 @@ const TOEIC_ONLY_PATHS = new Set([
     '/toeic',
     '/toeic_exercise',
     '/toeic_vocab'
+]);
+// Tin học: học theo chương + thi thử theo bộ đề của từng trường.
+const TINHOC_ONLY_PATHS = new Set([
+    '/tinhoc',
+    '/tinhoc_exam'
 ]);
 
 function generateDeviceId() {
@@ -146,6 +152,7 @@ function normalizeLearningProgram(value) {
     if (normalized === 'aptis') return 'aptis';
     if (normalized === 'vstep') return 'vstep';
     if (normalized === 'toeic') return 'toeic';
+    if (normalized === 'tinhoc') return 'tinhoc';
     return '';
 }
 
@@ -179,6 +186,7 @@ function moduleForUser(user) {
     }
     if (course === 'lớp học') return 'lop_hoc';
     if (course === 'toeic') return 'toeic';
+    if (course === 'tin học') return 'tinhoc';
     return 'aptis';
 }
 
@@ -229,6 +237,7 @@ function resolveUserCourse(user) {
     if (program === 'classroom') return 'lớp học';
     if (program === 'aptis') return 'aptis';
     if (program === 'toeic') return 'toeic';
+    if (program === 'tinhoc') return 'tin học';
     return '';
 }
 
@@ -272,8 +281,8 @@ function enforceCourseRoute(user, { stale = false } = {}) {
 
     if (isAdminUser(user)) return true;
 
-    // Học viên TOEIC chỉ dùng các trang TOEIC, học viên khác không vào được trang TOEIC.
-    if (TOEIC_ONLY_PATHS.has(path) !== (course === 'toeic')) {
+    // Học viên TOEIC chỉ dùng các trang TOEIC, học viên khác không vào được trang TOEIC. Tin học cũng vậy.
+    if (TOEIC_ONLY_PATHS.has(path) !== (course === 'toeic') || TINHOC_ONLY_PATHS.has(path) !== (course === 'tin học')) {
         if (path === '/login') return true;
         window.location.replace(landingForModule(moduleForUser(user)));
         return false;

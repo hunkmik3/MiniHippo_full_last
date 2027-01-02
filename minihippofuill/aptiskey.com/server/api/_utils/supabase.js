@@ -119,15 +119,24 @@ export async function insertInto(table, payload) {
 // UPSERT: nếu row đã tồn tại theo PK/unique → merge (UPDATE), không thì INSERT.
 // Dùng khi có DB trigger tự pre-insert (vd Supabase Auth handle_new_user
 // tự tạo public.users khi auth.users insert) — chèn trực tiếp sẽ 409.
+// ignoreDuplicates: dòng trùng khoá thì bỏ qua (chỉ trả về các dòng thêm mới). columns: như updateTable.
 export async function upsertInto(table, payload, options = {}) {
-  const onConflict = options.onConflict ? `?on_conflict=${encodeURIComponent(options.onConflict)}` : '';
-  return supabaseFetch(`/rest/v1/${table}${onConflict}`, {
+  const params = [
+    ...(options.onConflict ? [`on_conflict=${encodeURIComponent(options.onConflict)}`] : []),
+    ...(options.columns ? [`select=${options.columns}`] : [])
+  ].join('&');
+  return supabaseFetch(`/rest/v1/${table}${params ? `?${params}` : ''}`, {
     method: 'POST',
     body: JSON.stringify(payload),
     headers: {
-      Prefer: 'return=representation,resolution=merge-duplicates'
+      Prefer: `return=representation,resolution=${options.ignoreDuplicates ? 'ignore' : 'merge'}-duplicates`
     }
   });
+}
+
+// Gọi hàm SQL (create function ...) qua PostgREST.
+export async function callFunction(name, args = {}) {
+  return supabaseFetch(`/rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args) });
 }
 
 // columns: chỉ trả về các cột này sau khi ghi (mặc định cả dòng) — đỡ tải lại metadata nặng.
